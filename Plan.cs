@@ -51,6 +51,10 @@ public sealed class Guest
     public GuestGender Gender { get; set; }
     public WeddingRole Role { get; set; }
     public int? TableId { get; set; }
+    public bool IsBartender { get; set; }
+    public int? BarId { get; set; }
+    [NotMapped]
+    public bool HasPlacement => TableId is not null || BarId is not null;
     public int? Seat { get; set; }
 }
 
@@ -66,6 +70,9 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
         builder.Entity<Guest>().HasIndex(guest => new { guest.TableId, guest.Seat }).IsUnique();
         builder.Entity<Guest>().HasOne<WeddingTable>().WithMany()
             .HasForeignKey(guest => guest.TableId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Guest>().HasIndex(guest => guest.BarId).IsUnique();
+        builder.Entity<Guest>().HasOne<WeddingTable>().WithMany()
+            .HasForeignKey(guest => guest.BarId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<WeddingTable>().ToTable(table => table.HasCheckConstraint(
             "CK_Table_Capacity", "(Capacity BETWEEN 1 AND 20) OR (Capacity = 0 AND Shape = 2)"));
         builder.Entity<Guest>().ToTable(table => table.HasCheckConstraint(
@@ -121,6 +128,11 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "StartWidth" REAL NOT NULL DEFAULT 0""");
             if (!await HasColumn(db, "Tables", "StartHeight"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "StartHeight" REAL NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Guests", "IsBartender"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "IsBartender" INTEGER NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Guests", "BarId"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "BarId" INTEGER REFERENCES "Tables" ("Id") ON DELETE RESTRICT""");
+            await db.Database.ExecuteSqlRawAsync("""CREATE UNIQUE INDEX IF NOT EXISTS "IX_Guests_BarId" ON "Guests" ("BarId")""");
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
@@ -319,13 +331,13 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     public Task<SeatingPlan> DeleteTable(int id) => Change(async db =>
     {
         var table = await FindTable(db, id);
-        foreach (var guest in await db.Guests.Where(guest => guest.TableId == id).ToListAsync())
+        foreach (var guest in await db.Guests.Where(guest => guest.TableId == id || guest.BarId == id).ToListAsync())
             SetSeat(guest, null, null);
         await db.SaveChangesAsync();
         db.Tables.Remove(table);
     });
 
-    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender, WeddingRole role = WeddingRole.None) => Change(async db =>
+    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender, WeddingRole role = WeddingRole.None, bool isBartender = false) => Change(async db =>
     {
         var clean = CleanName(name, 100, "Gæstenavnet");
         var key = clean.ToUpperInvariant();
@@ -335,6 +347,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         if (!Enum.IsDefined(role)) throw new PlanException("Vælg en gyldig bryllupsrolle.");
         guest.Gender = gender;
         guest.Role = role;
+        guest.IsBartender = isBartender;
+        if (!isBartender) guest.BarId = null;
         guest.Name = clean;
         guest.NameKey = key;
         if (id is null) db.Guests.Add(guest);
@@ -354,6 +368,18 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 throw new PlanException("Stolen er optaget. Vælg en ledig stol.");
         }
         SetSeat(guest, tableId, tableId is null ? null : seat);
+    });
+
+    public Task<SeatingPlan> PlaceBartender(int guestId, int barId) => Change(async db =>
+    {
+        var guest = await FindGuest(db, guestId);
+        var bar = await FindTable(db, barId);
+        if (!bar.IsBar) throw new PlanException("Vælg en bar.");
+        if (!guest.IsBartender) throw new PlanException("Markér gæsten som bartender, før du placerer vedkommende bag baren.");
+        if (await db.Guests.AnyAsync(other => other.Id != guestId && other.BarId == barId))
+            throw new PlanException("Der står allerede en bartender bag denne bar.");
+        SetSeat(guest, null, null);
+        guest.BarId = barId;
     });
 
     public Task<SeatingPlan> Swap(int firstId, int secondId) => Change(async db =>
@@ -379,7 +405,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     });
 
     private static void SetSeat(Guest guest, int? table, int? seat)
-        => (guest.TableId, guest.Seat) = (table, seat);
+        => (guest.TableId, guest.Seat, guest.BarId) = (table, seat, null);
 
     private static async Task<Guest> FindGuest(PlanDb db, int id)
         => await db.Guests.FindAsync(id) ?? throw new PlanException("Gæsten findes ikke længere.");

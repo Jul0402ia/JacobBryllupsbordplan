@@ -18,6 +18,8 @@ export function connect(root, planner) {
         if (!hit || !root.contains(hit)) return {};
         const seat = hit.closest('[data-seat]');
         if (seat) return { type: 'seat', node: seat };
+        const bar = hit.closest('[data-bar-slot]');
+        if (bar) return { type: 'bar', node: bar };
         const target = hit.closest('[data-trash], [data-unseat]');
         return target ? { type: target.hasAttribute('data-trash') ? 'trash' : 'unseat', node: target } : {};
     }
@@ -88,7 +90,8 @@ export function connect(root, planner) {
             drag.highlight = node;
             if (node) {
                 const occupied = node.classList.contains('occupied') && node.dataset.guest !== drag.guest.dataset.guest;
-                node.classList.add(occupied ? 'drop-refused' : 'drop-highlight');
+                const needsBartender = node.hasAttribute('data-bar-slot') && drag.guest.dataset.bartender !== 'true';
+                node.classList.add(occupied || needsBartender ? 'drop-refused' : 'drop-highlight');
             }
         }
     }
@@ -112,7 +115,7 @@ export function connect(root, planner) {
         } else if (!cancelled) {
             const { type, node } = targetAt(event);
             send('EndGuestDrag', Number(completed.guest.dataset.guest), type ?? 'invalid',
-                type === 'seat' ? Number(node.dataset.seatTable) : null,
+                type === 'seat' ? Number(node.dataset.seatTable) : type === 'bar' ? Number(node.dataset.barSlot) : null,
                 type === 'seat' ? Number(node.dataset.seat) : null);
         }
     }
@@ -155,7 +158,7 @@ export function connect(root, planner) {
                 saveRegion(geometry, measureRegion(geometry, ...directions[event.key]));
             }
         }
-        if (event.key === ' ' && (handle || event.target.closest('[data-seat]'))) event.preventDefault();
+        if (event.key === ' ' && (handle || event.target.closest('[data-seat], [data-bar-slot]'))) event.preventDefault();
     }, options);
 
     connections.set(root, {
