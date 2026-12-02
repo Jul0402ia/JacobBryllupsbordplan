@@ -137,8 +137,10 @@ public partial class Planner
     private string TableName(int id)
     {
         var table = Tables.FirstOrDefault(table => table.Id == id);
-        return !string.IsNullOrWhiteSpace(table?.Name) ? table.Name : table?.IsBuffet == true ? "Buffet" : $"Bord {id}";
+        return !string.IsNullOrWhiteSpace(table?.Name) ? table.Name : table?.IsServiceTable == true ? (table.IsBar ? "Bar" : "Buffet") : $"Bord {id}";
     }
+    private static double ChairFacing((double X, double Y) ratio) => Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
+
     private static string Ratio(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     private string GuestLabel(Guest guest)
@@ -199,11 +201,13 @@ public partial class Planner
         editShape = shape;
     }
 
-    private async Task AddBuffet()
+    private async Task AddServiceTable(bool isBar)
     {
         dialogError = null;
-        if (await Commit(() => Store.AddBuffet(editName), message => dialogError = message)) dialog = null;
+        if (await Commit(() => Store.AddServiceTable(editName, isBar), message => dialogError = message)) dialog = null;
     }
+
+    private Task ResetTableSize(int id) => Commit(() => Store.ResetTableSize(id), ErrorNotice);
 
     private void EditTable(WeddingTable table)
     {

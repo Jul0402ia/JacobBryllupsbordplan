@@ -66,9 +66,21 @@ public static class Room
         return [top, right, bottom, capacity - top - right - bottom];
     }
 
+    public static readonly (double Width, double Height) BarSize = (145, 60);
+
+    public static (double Width, double Height) StartingSize(WeddingTable table)
+    {
+        if (table.StartWidth > 0 && table.StartHeight > 0)
+            return (table.StartWidth, table.StartHeight);
+        if (table.IsBar) return BarSize;
+        if (table.IsServiceTable) return (WeddingTable.DefaultBuffetWidth, WeddingTable.DefaultBuffetHeight);
+        var (x, y) = Size(table.Shape);
+        return (2 * x * TableScale, 2 * y * TableScale);
+    }
+
     public static RoomRectangle TableRectangle(WeddingTable table)
     {
-        if (table.IsBuffet)
+        if (table.IsServiceTable)
             return new(table.X, table.Y, table.BuffetWidth, table.BuffetHeight, table.Rotation);
         var (x, y) = Size(table.Shape);
         return new(table.X, table.Y, table.TableWidth > 0 ? table.TableWidth : 2 * x * TableScale,
@@ -84,11 +96,13 @@ public static class Room
 
     public static RoomLimits TableLimits(WeddingTable table)
     {
-        if (table.IsBuffet) return new RoomLimits(55, 30);
+        if (table.IsServiceTable) return new RoomLimits(55, 30);
         var size = Size(table.Shape);
         var ratios = Enumerable.Range(1, table.Capacity).Select(seat => ChairRatio(table, seat)).ToArray();
         var minScale = table.Capacity >= 16 ? 0.82 : 0.7;
-        return new RoomLimits(2 * size.X * TableScale * minScale, 2 * size.Y * TableScale * minScale,
+        var start = StartingSize(table);
+        return new RoomLimits(Math.Min(start.Width, 2 * size.X * TableScale * minScale),
+            Math.Min(start.Height, 2 * size.Y * TableScale * minScale),
             Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.X))),
             Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.Y))), 8);
     }
@@ -105,7 +119,7 @@ public static class Room
     {
         var rectangle = TableRectangle(table).Fit(TableLimits(table));
         (table.X, table.Y) = (rectangle.X, rectangle.Y);
-        if (!table.IsBuffet && (table.TableWidth > 0 || table.TableHeight > 0))
+        if (!table.IsServiceTable && (table.TableWidth > 0 || table.TableHeight > 0))
             (table.TableWidth, table.TableHeight) = (rectangle.Width, rectangle.Height);
     }
 

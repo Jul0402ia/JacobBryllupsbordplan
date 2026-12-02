@@ -79,6 +79,7 @@ export function connect(root, planner) {
             drag.next = drag.direction === 'rotate'
                 ? turnRegion(drag, dragAngle(drag, point, x, y, angle))
                 : measureRegion(drag, point.x - drag.origin.x, point.y - drag.origin.y);
+            drag.region.classList.toggle('size-latched', Boolean(drag.sizeLatched));
             drawRegion(drag.region, drag.next);
         } else {
             drag.ghost.style.transform = `translate(${event.clientX + 13}px, ${event.clientY + 13}px)`;
@@ -105,6 +106,7 @@ export function connect(root, planner) {
         completed.highlight?.classList.remove('drop-highlight', 'drop-refused');
 
         if (completed.region) {
+            completed.region.classList.remove('size-latched');
             drawRegion(completed.region, completed.original);
             if (!cancelled) saveRegion(completed, completed.next);
         } else if (!cancelled) {

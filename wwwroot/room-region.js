@@ -19,6 +19,7 @@ export function regionDrag(handle, room) {
         region, room, widthFactor: Number(region.dataset.widthFactor),
         heightFactor: Number(region.dataset.heightFactor), margin: Number(region.dataset.margin),
         direction: handle.dataset.regionHandle,
+        startWidth: Number(region.dataset.startWidth), startHeight: Number(region.dataset.startHeight),
         hx: Number(handle.dataset.hx), hy: Number(handle.dataset.hy),
         original: {
             x: Number(region.dataset.x), y: Number(region.dataset.y),
@@ -83,6 +84,20 @@ export function measureRegion(drag, dx, dy) {
         return candidate.x - bx - drag.margin >= -tolerance && candidate.y - by - drag.margin >= -tolerance &&
             candidate.x + bx + drag.margin <= bounds.width + tolerance && candidate.y + by + drag.margin <= bounds.height + tolerance;
     }
+    const tolerance = drag.sizeLatched ? 11 : 6;
+    const canSnapWidth = !hx || Math.abs(nextWidth - drag.startWidth) <= tolerance;
+    const canSnapHeight = !hy || Math.abs(nextHeight - drag.startHeight) <= tolerance;
+    if (canSnapWidth && canSnapHeight) {
+        const snappedWidth = hx ? drag.startWidth : width;
+        const snappedHeight = hy ? drag.startHeight : height;
+        const offset = rotatePoint(hx * (snappedWidth - width) / 2, hy * (snappedHeight - height) / 2, angle);
+        const candidate = { x: x + offset.x, y: y + offset.y, width: snappedWidth, height: snappedHeight, angle };
+        if (snappedWidth >= minWidth && snappedHeight >= minHeight && inside(candidate)) {
+            drag.sizeLatched = true;
+            return candidate;
+        }
+    }
+    drag.sizeLatched = false;
     if (inside(at(1))) return at(1);
 
     // Keep the opposite edge or corner fixed when meeting a wall.
@@ -118,5 +133,12 @@ export function drawRegion(region, { x, y, width, height, angle }) {
         const x = width * Number(seat.dataset.chairRx);
         const y = height * Number(seat.dataset.chairRy);
         seat.setAttribute('transform', `translate(${x} ${y}) rotate(${-angle}) scale(${seat.dataset.chairScale})`);
+        seat.querySelector('.chair-frame').setAttribute('transform', `rotate(${angle + Number(seat.dataset.chairFacing)})`);
+    }
+    const decorScale = Math.min(1, width / 95, height / 55);
+    for (const artwork of region.querySelectorAll('[data-decor-x]')) {
+        const x = width * Number(artwork.dataset.decorX);
+        const y = height * Number(artwork.dataset.decorY);
+        artwork.setAttribute('transform', `translate(${x} ${y}) scale(${decorScale})`);
     }
 }

@@ -27,7 +27,10 @@ public sealed class WeddingTable
     public double BuffetHeight { get; set; } = DefaultBuffetHeight;
     public bool UseCurrentChairLayout { get; set; }
     [NotMapped]
-    public bool IsBuffet => Capacity == 0;
+    public bool IsServiceTable => Capacity == 0;
+    public bool IsBar { get; set; }
+    public double StartWidth { get; set; }
+    public double StartHeight { get; set; }
     public string ChairPositions { get; set; } = "{}";
     public double TableWidth { get; set; }
     public double TableHeight { get; set; }
@@ -112,6 +115,12 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "TableWidth" REAL NOT NULL DEFAULT 0""");
             if (!await HasColumn(db, "Tables", "TableHeight"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "TableHeight" REAL NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Tables", "IsBar"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "IsBar" INTEGER NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Tables", "StartWidth"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "StartWidth" REAL NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Tables", "StartHeight"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "StartHeight" REAL NOT NULL DEFAULT 0""");
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
@@ -197,7 +206,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         else
         {
             table = await FindTable(db, id.Value);
-            if (table.IsBuffet)
+            if (table.IsServiceTable)
             {
                 table.Name = clean;
                 return;
@@ -213,13 +222,22 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         table.Shape = shape;
         table.Capacity = capacity;
         Room.Clamp(table);
+        if (id is null)
+        {
+            var size = Room.TableRectangle(table);
+            (table.StartWidth, table.StartHeight) = (size.Width, size.Height);
+        }
     });
 
-    public Task<SeatingPlan> AddBuffet(string name) => Change(async db =>
+    public Task<SeatingPlan> AddServiceTable(string name, bool isBar) => Change(async db =>
     {
         var table = await AddTable(db);
         table.Name = OptionalTableName(name);
         table.Shape = Shape.Rectangle;
+        table.IsBar = isBar;
+        if (isBar)
+            (table.BuffetWidth, table.BuffetHeight) = Room.BarSize;
+        (table.StartWidth, table.StartHeight) = (table.BuffetWidth, table.BuffetHeight);
         Room.Clamp(table);
     });
 
@@ -244,15 +262,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         if (tableId is int id)
         {
             var table = await FindTable(db, id);
-            var limits = Room.TableLimits(table);
-            var rectangle = position.Fit(limits);
-            table.X = rectangle.X;
-            table.Y = rectangle.Y;
-            table.Rotation = rectangle.Rotation;
-            if (table.IsBuffet)
-                (table.BuffetWidth, table.BuffetHeight) = (rectangle.Width, rectangle.Height);
-            else
-                (table.TableWidth, table.TableHeight) = (rectangle.Width, rectangle.Height);
+            ApplyTableGeometry(table, position);
             return;
         }
 
@@ -270,6 +280,25 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         floor.Rotation = fit.Rotation;
     });
 
+    public Task<SeatingPlan> ResetTableSize(int id) => Change(async db =>
+    {
+        var table = await FindTable(db, id);
+        var (width, height) = Room.StartingSize(table);
+        ApplyTableGeometry(table, Room.TableRectangle(table) with { Width = width, Height = height });
+    });
+
+    private static void ApplyTableGeometry(WeddingTable table, RoomRectangle position)
+    {
+        var rectangle = position.Fit(Room.TableLimits(table));
+        table.X = rectangle.X;
+        table.Y = rectangle.Y;
+        table.Rotation = rectangle.Rotation;
+        if (table.IsServiceTable)
+            (table.BuffetWidth, table.BuffetHeight) = (rectangle.Width, rectangle.Height);
+        else
+            (table.TableWidth, table.TableHeight) = (rectangle.Width, rectangle.Height);
+    }
+
     public Task<SeatingPlan> CopyTable(int id, double x, double y) => Change(async db =>
     {
         if (!double.IsFinite(x) || !double.IsFinite(y)) throw new PlanException("Vælg en position i lokalet.");
@@ -277,11 +306,13 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         var source = await FindTable(db, id);
         var copy = new WeddingTable
         {
-            Name = source.Name, NameKey = Guid.NewGuid().ToString("N"),
+            Name = source.Name, IsBar = source.IsBar, NameKey = Guid.NewGuid().ToString("N"),
             Shape = source.Shape, Capacity = source.Capacity, UseCurrentChairLayout = source.UseCurrentChairLayout,
             Rotation = source.Rotation, TableWidth = source.TableWidth, TableHeight = source.TableHeight, BuffetWidth = source.BuffetWidth, BuffetHeight = source.BuffetHeight, X = x, Y = y
         };
         Room.Clamp(copy);
+        var size = Room.TableRectangle(copy);
+        (copy.StartWidth, copy.StartHeight) = (size.Width, size.Height);
         db.Tables.Add(copy);
     });
 
@@ -299,7 +330,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         var clean = CleanName(name, 100, "Gæstenavnet");
         var key = clean.ToUpperInvariant();
         var guest = id is int guestId ? await FindGuest(db, guestId) : new Guest();
-        if (!Enum.IsDefined(gender)) throw new PlanException("Vælg mand eller kvinde.");
+        if (!Enum.IsDefined(gender) || (id is null && gender == GuestGender.Unspecified))
+            throw new PlanException("Vælg mand eller kvinde.");
         if (!Enum.IsDefined(role)) throw new PlanException("Vælg en gyldig bryllupsrolle.");
         guest.Gender = gender;
         guest.Role = role;
