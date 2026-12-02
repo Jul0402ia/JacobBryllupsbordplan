@@ -31,6 +31,7 @@ public static class Room
         {
             (true, Shape.Rectangle, 6) => new[] { 3, 0, 3, 0 },
             (true, Shape.Rectangle, 8) => new[] { 3, 1, 3, 1 },
+            (true, Shape.Square, 2) => new[] { 2, 0, 0, 0 },
             (true, Shape.Square, 4) => new[] { 2, 0, 2, 0 },
             (_, Shape.Square, _) => new[] { (capacity + 3) / 4, (capacity + 1) / 4, (capacity + 2) / 4, capacity / 4 },
             _ => RectangleCounts(capacity)
@@ -68,6 +69,11 @@ public static class Room
     public static ChairPosition Chair(WeddingTable table, int seat)
     {
         if (table.CustomChairs.TryGetValue(seat, out var custom)) return custom;
+        return StartingChair(table, seat);
+    }
+
+    public static ChairPosition StartingChair(WeddingTable table, int seat)
+    {
         var (x, y) = Chair(table.Shape, table.Capacity, seat, table.UseCurrentChairLayout);
         return new ChairPosition(x, y);
     }

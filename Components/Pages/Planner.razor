@@ -15,7 +15,7 @@
         </div>
         <div class="top-actions">
             <span class="save-state" role="status"><span class="status-dot @(saveFailed ? "failed" : "")"></span>@SaveStatus</span>
-            <button type="button" class="button subtle reset" disabled="@(!ready || busy || (Tables.Count == 0 && Guests.Count == 0))" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
+            <button type="button" class="button subtle reset" disabled="@(!ready || busy || !CanReset)" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
         </div>
     </header>
 
@@ -119,21 +119,23 @@
                                 @foreach (var guest in section.Guests)
                                 {
                                     <div class="list-row @(selectedGuest == guest.Id ? "selected" : "")" @key="guest.Id">
-                                        <button class="row-main guest-source" data-guest="@guest.Id" data-name="@guest.Name" aria-pressed="@(selectedGuest == guest.Id)" title="@($"Vælg eller træk {guest.Name}")" @onclick="() => SelectGuest(guest.Id)">
-                                            <span class="avatar @GuestColor(guest.Gender)"><Icon Name="person" /></span>
-                                            <span><strong>@guest.Name</strong>
+                                        <button class="row-main guest-source" data-guest="@guest.Id" data-name="@guest.Name" aria-pressed="@(selectedGuest == guest.Id)" title="@($"Vælg eller træk {GuestLabel(guest)}")" @onclick="() => SelectGuest(guest.Id)">
+                                            <span class="avatar @GuestColor(guest.Gender)">
+                                                <Icon Name="person" />
+                                                @if (guest.Role != WeddingRole.None)
+                                                {
+                                                    <svg class="avatar-decoration" viewBox="-8 -12 16 11" aria-label="@(guest.Role == WeddingRole.Bride ? "Brud" : "Gom")" role="img"><GuestDecoration Role="guest.Role" /></svg>
+                                                }
+                                            </span>
+                                            <span><strong>@GuestLabel(guest)</strong>
                                                 @if (guest.TableId is int tableId)
                                                 {
                                                     <small>@TableName(tableId) · Stol @guest.Seat</small>
                                                 }
-                                                else if (Guests.Count(other => other.NameKey == guest.NameKey) > 1)
-                                                {
-                                                    <small>Gæst @guest.Id</small>
-                                                }
                                             </span>
                                         </button>
-                                        <button class="icon-button row-action" title="@($"Rediger {guest.Name}")" disabled="@busy" @onclick="() => EditGuest(guest)"><Icon Name="edit" /></button>
-                                        <button class="icon-button row-action danger-hover" title="@($"Slet {guest.Name}")" disabled="@busy" @onclick="() => ConfirmGuestDelete(guest)"><Icon Name="trash" /></button>
+                                        <button class="icon-button row-action" title="@($"Rediger {GuestLabel(guest)}")" disabled="@busy" @onclick="() => EditGuest(guest)"><Icon Name="edit" /></button>
+                                        <button class="icon-button row-action danger-hover" title="@($"Slet {GuestLabel(guest)}")" disabled="@busy" @onclick="() => ConfirmGuestDelete(guest)"><Icon Name="trash" /></button>
                                     </div>
                                 }
                                 @if (!section.Placed && section.Guests.Count == 0)
@@ -170,10 +172,13 @@
                 <div class="board-content">
                     <div class="board-tools">
                         <div class="legend"><span><i class="free-chair"></i> Ledig stol</span><span><i class="taken-chair"></i> Optaget stol</span></div>
+                        <div class="board-view-tools">
+                        <button class="button subtle name-toggle" aria-pressed="@showGuestNames" @onclick="() => showGuestNames = !showGuestNames"><Icon Name="people" /> Gæstenavne</button>
                         <div class="zoom" aria-label="Zoom">
                             <button type="button" title="Zoom ud" disabled="@(zoom <= 75)" @onclick="() => zoom -= 25"><Icon Name="minus" /></button>
                             <button type="button" class="zoom-value" title="Nulstil zoom" @onclick="() => zoom = 100">@(zoom)%</button>
                             <button type="button" title="Zoom ind" disabled="@(zoom >= 200)" @onclick="() => zoom += 25"><Icon Name="plus" /></button>
+                        </div>
                         </div>
                     </div>
                     @if (ActiveTable is WeddingTable active)
@@ -185,6 +190,7 @@
                                 <button class="button subtle" disabled="@busy" @onclick="() => EditTable(active)"><Icon Name="edit" /> Rediger bord</button>
                             }
                             <button class="button subtle" aria-pressed="@(copyTable is not null)" disabled="@(busy || Tables.Count >= 20)" @onclick="StartCopy"><Icon Name="copy" /> Kopiér bord</button>
+                            <button class="button subtle danger-text" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
                             <button class="icon-button" title="Fravælg bord" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
@@ -192,10 +198,41 @@
                         <div class="floor-stage" style="@($"--zoom:{N(zoom / 100.0)}")">
                             <svg class="floor" viewBox="@($"0 0 {Room.Width} {Room.Height}")" aria-label="Bordplan set oppefra" data-room="true" data-copy="@(copyTable is not null ? "true" : null)" @onclick="FloorClick" @onclick:stopPropagation="true">
                                 <defs>
+                                    <pattern id="dance-tiles" width="36" height="36" patternUnits="userSpaceOnUse">
+                                        <rect width="36" height="36" fill="#eee2fa" />
+                                        <path d="M0 0h18v18H0zm18 18h18v18H18z" fill="#e1cef3" />
+                                    </pattern>
                                     <pattern id="floor-grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#c0b3d6" opacity=".56" /></pattern>
                                 </defs>
                                 <rect width="@Room.Width" height="@Room.Height" fill="url(#floor-grid)" />
                                 <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
+                                <g class="dance-floor" data-dance="true" data-x="@N(Floor.X)" data-y="@N(Floor.Y)" data-width="@N(Floor.Width)" data-height="@N(Floor.Height)"
+                                   data-min-width="@DanceFloor.MinimumWidth" data-min-height="@DanceFloor.MinimumHeight"
+                                   transform="@($"translate({N(Floor.X)} {N(Floor.Y)})")">
+                                    <rect class="dance-surface" x="0" y="0" width="@N(Floor.Width)" height="@N(Floor.Height)" rx="8"
+                                          data-dance-handle="move" role="button" tabindex="0" aria-label="Flyt dansegulv" />
+                                    <text class="dance-label" x="@N(Floor.Width / 2)" y="@N(Floor.Height / 2)" text-anchor="middle" dominant-baseline="central">Dansegulv</text>
+                                    @foreach (var handle in new[]
+                                    {
+                                        ("nv", 0.0, 0.0, "øverste venstre hjørne"), ("n", 0.5, 0.0, "øverste side"),
+                                        ("nø", 1.0, 0.0, "øverste højre hjørne"), ("ø", 1.0, 0.5, "højre side"),
+                                        ("sø", 1.0, 1.0, "nederste højre hjørne"), ("s", 0.5, 1.0, "nederste side"),
+                                        ("sv", 0.0, 1.0, "nederste venstre hjørne"), ("v", 0.0, 0.5, "venstre side")
+                                    })
+                                    {
+                                        var (direction, hx, hy, description) = handle;
+                                        <rect class="@($"dance-handle handle-{direction}")" x="-7" y="-7" width="14" height="14" rx="3"
+                                              data-dance-handle="@direction" data-hx="@N(hx)" data-hy="@N(hy)"
+                                              transform="@($"translate({N(Floor.Width * hx)} {N(Floor.Height * hy)})")"
+                                              tabindex="0" role="button" aria-label="@($"Tilpas dansegulv fra {description}")" />
+                                    }
+                                </g>
+                                <g class="room-entrance" role="img" aria-label="Indgang med to åbne døre" transform="@($"translate({Room.Width / 2} {Room.Height})")">
+                                    <path class="entrance-threshold" d="M-39-1H39" />
+                                    <path class="door-swing" d="M-39-36A36 36 0 0 1-3 0M39-36A36 36 0 0 0 3 0" />
+                                    <path class="door-leaves" d="M-39-1V-36M39-1V-36" />
+                                    <text x="0" y="-46" text-anchor="middle">Indgang</text>
+                                </g>
                                 @foreach (var table in Tables)
                                 {
                                     var size = Room.Size(table.Shape);
@@ -226,10 +263,11 @@
                                             {
                                                 var seat = index;
                                                 var chair = Room.Chair(table, seat);
+                                                var home = Room.StartingChair(table, seat);
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
-                                                var label = $"{TableName(table.Id)}, stol {seat}: {guest?.Name ?? "ledig"}";
-                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-chair-x="@N(chair.X)" data-chair-y="@N(chair.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
-                                                    <title>@label</title>
+                                                var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
+                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-chair-x="@N(chair.X)" data-chair-y="@N(chair.Y)" data-home-x="@N(home.X)" data-home-y="@N(home.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
+                                                    <title>@label · Tryk Home for at sætte stolen på startpladsen</title>
                                                     <circle class="chair-disc" r="10" />
                                                     @if (guest is not null)
                                                     {
@@ -238,7 +276,16 @@
                                                             <circle r="6" fill="transparent" />
                                                             <circle class="person-head" cy="-2.7" r="2.9" />
                                                             <path class="person-body" d="M-5 5a5 5 0 0 1 10 0Z" />
+                                                            <GuestDecoration Role="guest.Role" />
                                                         </g>
+                                                        @if (showGuestNames)
+                                                        {
+                                                            var labelOffset = SeatLabelOffset(table, seat, chair);
+                                                            <g class="seat-name">
+                                                                <path d="@($"M0 {Math.Sign(labelOffset) * 11} V{labelOffset - (labelOffset > 0 ? 13 : -4)}")" />
+                                                                <text text-anchor="middle" y="@labelOffset">@GuestLabelOnPlan(guest)</text>
+                                                            </g>
+                                                        }
                                                     }
                                                     else
                                                     {
@@ -266,7 +313,7 @@
                             </svg>
                             @if (Tables.Count == 0)
                             {
-                                <div class="floor-empty">
+                                <div class="floor-empty seating-empty">
                                     <div class="floor-illustration" aria-hidden="true">
                                         <span class="illustration-spark left"><Icon Name="spark" /></span>
                                         <span class="illustration-spark right"><Icon Name="spark" /></span>
@@ -334,6 +381,17 @@
                                     <option value="Woman">Kvinde</option>
                                 </select>
                             </label>
+                            <fieldset class="shape-field">
+                                <legend>Bryllupsrolle</legend>
+                                <div class="shape-options">
+                                    @foreach (var role in Enum.GetValues<WeddingRole>())
+                                    {
+                                        <button class="@(editRole == role ? "chosen" : "")" type="button" aria-pressed="@(editRole == role)" @onclick="() => editRole = role">
+                                            @(role == WeddingRole.Bride ? "Brud" : role == WeddingRole.Groom ? "Gom" : "Ingen rolle")
+                                        </button>
+                                    }
+                                </div>
+                            </fieldset>
                         }
                         @if (dialog.Kind == "table")
                         {
@@ -362,8 +420,8 @@
                     }
                     else if (dialog.Kind == "swap")
                     {
-                        <label class="field">Første gæst <select @bind="swapFirst"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@guest.Name · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
-                        <label class="field">Anden gæst <select @bind="swapSecond"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@guest.Name · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
+                        <label class="field">Første gæst <select @bind="swapFirst"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@GuestLabel(guest) · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
+                        <label class="field">Anden gæst <select @bind="swapSecond"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@GuestLabel(guest) · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
                     }
                     else
                     {

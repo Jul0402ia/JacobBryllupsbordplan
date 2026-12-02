@@ -1,0 +1,13 @@
+@if (Role == WeddingRole.Groom)
+{
+    <path class="guest-crown" d="M-5-4-6-9l3 2 3-4 3 4 3-2-1 5Z" />
+}
+else if (Role == WeddingRole.Bride)
+{
+    <path class="guest-tiara" d="M-5-4v-3l3 1 2-4 2 4 3-1v3Z" />
+    <circle class="tiara-jewel" cy="-7.1" r="1" />
+}
+
+@code {
+    [Parameter] public WeddingRole Role { get; set; }
+}

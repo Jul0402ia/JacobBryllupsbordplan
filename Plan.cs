@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JacobBryllupsbordplan;
 
+public enum WeddingRole { None, Bride, Groom }
+
 public enum GuestGender { Unspecified, Man, Woman }
 
 public enum Shape { Round, Square, Rectangle }
@@ -43,6 +45,7 @@ public sealed class Guest
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public GuestGender Gender { get; set; }
+    public WeddingRole Role { get; set; }
     public int? TableId { get; set; }
     public int? Seat { get; set; }
 }
@@ -51,6 +54,7 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
 {
     public DbSet<WeddingTable> Tables => Set<WeddingTable>();
     public DbSet<Guest> Guests => Set<Guest>();
+    public DbSet<DanceFloor> DanceFloors => Set<DanceFloor>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -65,7 +69,7 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
     }
 }
 
-public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests);
+public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor);
 
 public sealed class PlanException(string message) : Exception(message);
 
@@ -88,6 +92,13 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "ChairPositions" TEXT NOT NULL DEFAULT '{{}}'""");
             if (!await HasColumn(db, "Guests", "Gender"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "Gender" INTEGER NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Guests", "Role"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "Role" INTEGER NOT NULL DEFAULT 0""");
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS "DanceFloors" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY, "X" REAL NOT NULL, "Y" REAL NOT NULL,
+                    "Width" REAL NOT NULL, "Height" REAL NOT NULL)
+                """);
             if (!await HasColumn(db, "Tables", "UseCurrentChairLayout"))
                 await UpgradeTables(db);
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
@@ -144,7 +155,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 
     private static async Task<SeatingPlan> Read(PlanDb db) => new(
         await db.Tables.AsNoTracking().OrderBy(table => table.Id).ToListAsync(),
-        await db.Guests.AsNoTracking().OrderBy(guest => guest.Id).ToListAsync());
+        await db.Guests.AsNoTracking().OrderBy(guest => guest.Id).ToListAsync(),
+        await db.DanceFloors.AsNoTracking().SingleOrDefaultAsync() ?? new DanceFloor());
 
     private async Task<SeatingPlan> Change(Func<PlanDb, Task> edit)
     {
@@ -236,12 +248,43 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         var position = new ChairPosition(x, y);
         if (seat < 1 || seat > table.Capacity || !Room.ValidChair(table, seat, position))
             throw new PlanException("Sæt stolen tæt på bordet med plads til de andre stole.");
-        table.CustomChairs[seat] = position;
+        var home = Room.StartingChair(table, seat);
+        if (Math.Abs(x - home.X) < 0.01 && Math.Abs(y - home.Y) < 0.01)
+            table.CustomChairs.Remove(seat);
+        else
+            table.CustomChairs[seat] = position;
         var bounds = Room.Bounds(table);
         if (table.X < bounds.X || table.X > Room.Width - bounds.X ||
             table.Y < bounds.Y || table.Y > Room.Height - bounds.Y)
             throw new PlanException("Stolen skal holdes inden for lokalet.");
         table.SaveChairs();
+    });
+
+    public Task<SeatingPlan> ReturnChair(int id, int seat) => Change(async db =>
+    {
+        var table = await FindTable(db, id);
+        if (seat < 1 || seat > table.Capacity) throw new PlanException("Stolen findes ikke længere.");
+        if (!Room.ValidChair(table, seat, Room.StartingChair(table, seat)))
+            throw new PlanException("Flyt stolen, der spærrer for startpladsen.");
+        table.CustomChairs.Remove(seat);
+        table.SaveChairs();
+        Room.Clamp(table);
+    });
+
+    public Task<SeatingPlan> SaveDanceFloor(double x, double y, double width, double height) => Change(async db =>
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height))
+            throw new PlanException("Vælg en gyldig placering til dansegulvet.");
+        var floor = await db.DanceFloors.SingleOrDefaultAsync();
+        if (floor is null)
+        {
+            floor = new DanceFloor();
+            db.DanceFloors.Add(floor);
+        }
+        floor.Width = Math.Clamp(width, DanceFloor.MinimumWidth, Room.Width);
+        floor.Height = Math.Clamp(height, DanceFloor.MinimumHeight, Room.Height);
+        floor.X = Math.Clamp(x, 0, Room.Width - floor.Width);
+        floor.Y = Math.Clamp(y, 0, Room.Height - floor.Height);
     });
 
     public Task<SeatingPlan> ResetChairs(int id) => Change(async db =>
@@ -277,13 +320,15 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         db.Tables.Remove(table);
     });
 
-    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender) => Change(async db =>
+    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender, WeddingRole role = WeddingRole.None) => Change(async db =>
     {
         var clean = CleanName(name, 100, "Gæstenavnet");
         var key = clean.ToUpperInvariant();
         var guest = id is int guestId ? await FindGuest(db, guestId) : new Guest();
         if (!Enum.IsDefined(gender)) throw new PlanException("Vælg mand eller kvinde.");
+        if (!Enum.IsDefined(role)) throw new PlanException("Vælg en gyldig bryllupsrolle.");
         guest.Gender = gender;
+        guest.Role = role;
         guest.Name = clean;
         guest.NameKey = key;
         if (id is null) db.Guests.Add(guest);
@@ -324,6 +369,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         await db.Guests.ExecuteDeleteAsync();
         await db.Tables.ExecuteDeleteAsync();
+        await db.DanceFloors.ExecuteDeleteAsync();
     });
 
     private static void SetSeat(Guest guest, int? table, int? seat)
