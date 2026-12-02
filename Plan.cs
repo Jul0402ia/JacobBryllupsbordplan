@@ -20,6 +20,9 @@ public sealed class WeddingTable
     public double X { get; set; }
     public double Y { get; set; }
     public double Rotation { get; set; }
+    public bool UseCurrentChairLayout { get; set; }
+    [NotMapped]
+    public bool IsBuffet => Capacity == 0;
     public string ChairPositions { get; set; } = "{}";
     [NotMapped]
     public Dictionary<int, ChairPosition> CustomChairs => customChairs ??= JsonSerializer.Deserialize<Dictionary<int, ChairPosition>>(ChairPositions) ?? [];
@@ -48,17 +51,15 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
 {
     public DbSet<WeddingTable> Tables => Set<WeddingTable>();
     public DbSet<Guest> Guests => Set<Guest>();
-    public DbSet<BuffetItem> BuffetItems => Set<BuffetItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.Entity<WeddingTable>().HasIndex(table => table.NameKey).IsUnique();
-        builder.Entity<Guest>().HasIndex(guest => guest.NameKey).IsUnique();
         builder.Entity<Guest>().HasIndex(guest => new { guest.TableId, guest.Seat }).IsUnique();
         builder.Entity<Guest>().HasOne<WeddingTable>().WithMany()
             .HasForeignKey(guest => guest.TableId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<WeddingTable>().ToTable(table => table.HasCheckConstraint(
-            "CK_Table_Capacity", "Capacity BETWEEN 1 AND 20"));
+            "CK_Table_Capacity", "(Capacity BETWEEN 1 AND 20) OR (Capacity = 0 AND Shape = 2)"));
         builder.Entity<Guest>().ToTable(table => table.HasCheckConstraint(
             "CK_Guest_Seat", "(TableId IS NULL AND Seat IS NULL) OR (TableId IS NOT NULL AND Seat IS NOT NULL AND Seat BETWEEN 1 AND 20)"));
     }
@@ -77,19 +78,53 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         if (initialized) return;
         await db.Database.EnsureCreatedAsync();
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        // These columns are absent in databases created before the buffet and chair tools.
-        if (!await HasColumn(db, "Tables", "ChairPositions"))
-            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "ChairPositions" TEXT NOT NULL DEFAULT '{{}}'""");
-        if (!await HasColumn(db, "Guests", "Gender"))
-            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "Gender" INTEGER NOT NULL DEFAULT 0""");
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            // SQLite requires rebuilding a table to change a check constraint.
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            if (!await HasColumn(db, "Tables", "ChairPositions"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "ChairPositions" TEXT NOT NULL DEFAULT '{{}}'""");
+            if (!await HasColumn(db, "Guests", "Gender"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "Gender" INTEGER NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Tables", "UseCurrentChairLayout"))
+                await UpgradeTables(db);
+            await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
+            if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
+                throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
+            await transaction.CommitAsync();
+            initialized = true;
+        }
+        finally
+        {
+            try { await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON"); }
+            finally { await db.Database.CloseConnectionAsync(); }
+        }
+    }
+
+    private static async Task UpgradeTables(PlanDb db)
+    {
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TABLE IF NOT EXISTS "BuffetItems" (
+            CREATE TABLE "Tables_New" (
                 "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-                "Name" TEXT NOT NULL, "Kind" INTEGER NOT NULL, "X" REAL NOT NULL, "Y" REAL NOT NULL)
+                "Name" TEXT NOT NULL, "NameKey" TEXT NOT NULL,
+                "Shape" INTEGER NOT NULL, "Capacity" INTEGER NOT NULL,
+                "X" REAL NOT NULL, "Y" REAL NOT NULL, "Rotation" REAL NOT NULL,
+                "ChairPositions" TEXT NOT NULL, "UseCurrentChairLayout" INTEGER NOT NULL,
+                CONSTRAINT "CK_Table_Capacity" CHECK ((Capacity BETWEEN 1 AND 20) OR (Capacity = 0 AND Shape = 2))
+            );
+            INSERT INTO "Tables_New" ("Id", "Name", "NameKey", "Shape", "Capacity", "X", "Y", "Rotation", "ChairPositions", "UseCurrentChairLayout")
+                SELECT "Id", "Name", "NameKey", "Shape", "Capacity", "X", "Y", "Rotation", "ChairPositions", 0 FROM "Tables";
+            INSERT INTO sqlite_sequence (name, seq)
+                SELECT 'Tables_New', seq FROM sqlite_sequence WHERE name = 'Tables'
+                    AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'Tables_New');
+            UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'Tables'), 0))
+                WHERE name = 'Tables_New';
+            DROP TABLE "Tables";
+            ALTER TABLE "Tables_New" RENAME TO "Tables";
+            CREATE UNIQUE INDEX "IX_Tables_NameKey" ON "Tables" ("NameKey");
             """);
-        await transaction.CommitAsync();
-        initialized = true;
     }
 
     private static Task<bool> HasColumn(PlanDb db, string table, string column)
@@ -111,9 +146,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         await db.Tables.AsNoTracking().OrderBy(table => table.Id).ToListAsync(),
         await db.Guests.AsNoTracking().OrderBy(guest => guest.Id).ToListAsync());
 
-    private Task<SeatingPlan> Change(Func<PlanDb, Task> edit) => Change(edit, Read);
-
-    private async Task<T> Change<T>(Func<PlanDb, Task> edit, Func<PlanDb, Task<T>> read)
+    private async Task<SeatingPlan> Change(Func<PlanDb, Task> edit)
     {
         await gate.WaitAsync();
         try
@@ -123,7 +156,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             await using var transaction = await db.Database.BeginTransactionAsync();
             await edit(db);
             await db.SaveChangesAsync();
-            var updated = await read(db);
+            var updated = await Read(db);
             await transaction.CommitAsync();
             return updated;
         }
@@ -138,15 +171,12 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         WeddingTable table;
         if (id is null)
         {
-            var tables = await db.Tables.ToListAsync();
-            if (tables.Count >= 20) throw new PlanException("Der kan højst være 20 borde i lokalet.");
-            var position = Room.NewPosition(tables);
-            table = new WeddingTable { X = position.X, Y = position.Y, NameKey = Guid.NewGuid().ToString("N") };
-            db.Tables.Add(table);
+            table = await AddTable(db);
         }
         else
         {
             table = await FindTable(db, id.Value);
+            if (table.IsBuffet) throw new PlanException("Buffetborde har fast form og ingen stole.");
             if (await db.Guests.AnyAsync(guest => guest.TableId == id && guest.Seat > capacity))
                 throw new PlanException($"Flyt gæsterne fra de optagede stole med numre over {capacity}, før du fjerner stolene.");
         }
@@ -154,12 +184,34 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         foreach (var seat in table.CustomChairs.Keys.Where(seat => seat > capacity).ToArray())
             table.CustomChairs.Remove(seat);
         table.SaveChairs();
+        if (table.Shape != shape || table.Capacity != capacity) table.UseCurrentChairLayout = true;
         table.Shape = shape;
         table.Capacity = capacity;
         if (table.CustomChairs.Any(entry => !Room.ValidChair(table, entry.Key, entry.Value)))
             throw new PlanException("Flyt de tilpassede stole, eller nulstil stolene, før du ændrer bordform eller stoleantal.");
         Room.Clamp(table);
     });
+
+    public Task<SeatingPlan> AddBuffet() => Change(async db =>
+    {
+        var table = await AddTable(db);
+        table.Name = "Buffet";
+        table.Shape = Shape.Rectangle;
+        Room.Clamp(table);
+    });
+
+    private static async Task<WeddingTable> AddTable(PlanDb db)
+    {
+        var tables = await db.Tables.ToListAsync();
+        if (tables.Count >= 20) throw new PlanException("Der kan højst være 20 borde i lokalet.");
+        var position = Room.NewPosition(tables);
+        var table = new WeddingTable
+        {
+            X = position.X, Y = position.Y, NameKey = Guid.NewGuid().ToString("N"), UseCurrentChairLayout = true
+        };
+        db.Tables.Add(table);
+        return table;
+    }
 
     public Task<SeatingPlan> MoveTable(int id, double x, double y) => Change(async db =>
     {
@@ -196,6 +248,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         var table = await FindTable(db, id);
         table.CustomChairs.Clear();
+        table.UseCurrentChairLayout = true;
         table.SaveChairs();
         Room.Clamp(table);
     });
@@ -207,7 +260,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         var source = await FindTable(db, id);
         var copy = new WeddingTable
         {
-            NameKey = Guid.NewGuid().ToString("N"), Shape = source.Shape, Capacity = source.Capacity,
+            Name = source.IsBuffet ? "Buffet" : "", NameKey = Guid.NewGuid().ToString("N"),
+            Shape = source.Shape, Capacity = source.Capacity, UseCurrentChairLayout = source.UseCurrentChairLayout,
             Rotation = source.Rotation, ChairPositions = source.ChairPositions, X = x, Y = y
         };
         Room.Clamp(copy);
@@ -227,8 +281,6 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         var clean = CleanName(name, 100, "Gæstenavnet");
         var key = clean.ToUpperInvariant();
-        if (await db.Guests.AnyAsync(guest => guest.Id != id && guest.NameKey == key))
-            throw new PlanException("Der findes allerede en gæst med det navn.");
         var guest = id is int guestId ? await FindGuest(db, guestId) : new Guest();
         if (!Enum.IsDefined(gender)) throw new PlanException("Vælg mand eller kvinde.");
         guest.Gender = gender;
@@ -273,53 +325,6 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         await db.Guests.ExecuteDeleteAsync();
         await db.Tables.ExecuteDeleteAsync();
     });
-
-    public async Task<List<BuffetItem>> LoadBuffet()
-    {
-        await gate.WaitAsync();
-        try
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            await EnsureSchema(db);
-            return await ReadBuffet(db);
-        }
-        finally { gate.Release(); }
-    }
-
-    private static Task<List<BuffetItem>> ReadBuffet(PlanDb db)
-        => db.BuffetItems.AsNoTracking().OrderBy(item => item.Id).ToListAsync();
-
-    public Task<List<BuffetItem>> SaveBuffetItem(int? id, string name, FoodKind kind) => Change(async db =>
-    {
-        if (!Enum.IsDefined(kind)) throw new PlanException("Vælg en type.");
-        var clean = CleanName(name, 50, "Navnet");
-        BuffetItem item;
-        if (id is int itemId)
-            item = await FindBuffetItem(db, itemId);
-        else
-        {
-            var items = await ReadBuffet(db);
-            var position = BuffetItem.NewPosition(items);
-            item = new BuffetItem { X = position.X, Y = position.Y };
-            db.BuffetItems.Add(item);
-        }
-        item.Name = clean;
-        item.Kind = kind;
-    }, ReadBuffet);
-
-    public Task<List<BuffetItem>> MoveBuffetItem(int id, double x, double y) => Change(async db =>
-    {
-        if (!double.IsFinite(x) || !double.IsFinite(y)) throw new PlanException("Vælg en plads på buffeten.");
-        var item = await FindBuffetItem(db, id);
-        item.X = Math.Clamp(x, BuffetItem.HalfWidth, Room.Width - BuffetItem.HalfWidth);
-        item.Y = Math.Clamp(y, BuffetItem.HalfHeight, BuffetItem.DisplayHeight - BuffetItem.HalfHeight);
-    }, ReadBuffet);
-
-    public Task<List<BuffetItem>> DeleteBuffetItem(int id) => Change(async db =>
-        db.BuffetItems.Remove(await FindBuffetItem(db, id)), ReadBuffet);
-
-    private static async Task<BuffetItem> FindBuffetItem(PlanDb db, int id)
-        => await db.BuffetItems.FindAsync(id) ?? throw new PlanException("Retten findes ikke længere.");
 
     private static void SetSeat(Guest guest, int? table, int? seat)
         => (guest.TableId, guest.Seat) = (table, seat);

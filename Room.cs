@@ -17,7 +17,7 @@ public static class Room
         _ => (91, 48)
     };
 
-    public static (double X, double Y) Chair(Shape shape, int capacity, int seat)
+    public static (double X, double Y) Chair(Shape shape, int capacity, int seat, bool useCurrentLayout = true)
     {
         var size = Size(shape);
         if (shape == Shape.Round)
@@ -27,11 +27,14 @@ public static class Room
         }
 
         // Evenly distribute chairs along each edge, leaving space at the corners.
-        var counts = shape == Shape.Square
-            ? new[] { (capacity + 3) / 4, (capacity + 1) / 4, (capacity + 2) / 4, capacity / 4 }
-            : new[] { (capacity * 3 + 9) / 10, capacity / 5,
-                (capacity * 3 + 4) / 10, 0 };
-        counts[3] = capacity - counts[0] - counts[1] - counts[2];
+        var counts = (useCurrentLayout, shape, capacity) switch
+        {
+            (true, Shape.Rectangle, 6) => new[] { 3, 0, 3, 0 },
+            (true, Shape.Rectangle, 8) => new[] { 3, 1, 3, 1 },
+            (true, Shape.Square, 4) => new[] { 2, 0, 2, 0 },
+            (_, Shape.Square, _) => new[] { (capacity + 3) / 4, (capacity + 1) / 4, (capacity + 2) / 4, capacity / 4 },
+            _ => RectangleCounts(capacity)
+        };
         var index = seat - 1;
         for (var edge = 0; edge < counts.Length; edge++)
         {
@@ -54,10 +57,18 @@ public static class Room
         throw new ArgumentOutOfRangeException(nameof(seat));
     }
 
+    private static int[] RectangleCounts(int capacity)
+    {
+        var top = (capacity * 3 + 9) / 10;
+        var right = capacity / 5;
+        var bottom = (capacity * 3 + 4) / 10;
+        return [top, right, bottom, capacity - top - right - bottom];
+    }
+
     public static ChairPosition Chair(WeddingTable table, int seat)
     {
         if (table.CustomChairs.TryGetValue(seat, out var custom)) return custom;
-        var (x, y) = Chair(table.Shape, table.Capacity, seat);
+        var (x, y) = Chair(table.Shape, table.Capacity, seat, table.UseCurrentChairLayout);
         return new ChairPosition(x, y);
     }
 

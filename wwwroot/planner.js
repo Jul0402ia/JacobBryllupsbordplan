@@ -29,14 +29,17 @@ export function connect(root, planner) {
         const handle = event.target.closest('[data-rotate]');
         const table = event.target.closest('[data-table]');
         const guest = event.target.closest('[data-guest]');
-        const movingChair = seat && table?.dataset.table === room.dataset.chairMode;
+        const movingChair = seat && !event.target.closest('[data-seat-avatar]');
         const start = { pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
         if (handle || movingChair) {
             const group = table.querySelector('[data-turn-group]');
             const point = roomPoint(room, event);
+            const local = roomPoint(group, event);
             drag = {
                 ...start, table, room, group, chair: movingChair ? seat : null,
                 rotating: Boolean(handle), initialTransform: group.getAttribute('transform'),
+                offsetX: movingChair ? local.x - Number(seat.dataset.chairX) : 0,
+                offsetY: movingChair ? local.y - Number(seat.dataset.chairY) : 0,
                 initialAngle: Number(table.dataset.angle),
                 startAngle: Math.atan2(point.y - Number(table.dataset.y), point.x - Number(table.dataset.x))
             };
@@ -85,8 +88,8 @@ export function connect(root, planner) {
             turn(event);
         } else if (drag.chair) {
             const point = roomPoint(drag.group, event);
-            drag.x = point.x;
-            drag.y = point.y;
+            drag.x = point.x - drag.offsetX;
+            drag.y = point.y - drag.offsetY;
             drag.chair.setAttribute('transform', `translate(${drag.x} ${drag.y}) rotate(${-drag.initialAngle})`);
         } else if (drag.table) {
             const point = roomPoint(drag.room, event);
