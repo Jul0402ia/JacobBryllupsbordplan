@@ -1,0 +1,321 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject PlanStore Store
+@inject IJSRuntime JS
+@inject ILogger<Planner> Logger
+
+<PageTitle>Bryllupsbordplan</PageTitle>
+
+<div class="planner" @ref="root">
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-icon"><Icon Name="heart" /></span>
+            <div><h1>Bryllupsbordplan</h1><p>Planlæg jeres store dag</p></div>
+        </div>
+        <div class="top-actions">
+            <span class="save-state" role="status"><span class="status-dot @(saveFailed ? "failed" : "")"></span>@SaveStatus</span>
+            <button type="button" class="button subtle reset" disabled="@(!ready || busy || (Tables.Count == 0 && Guests.Count == 0))" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
+        </div>
+    </header>
+
+    <main>
+        @if (loadFailed)
+        {
+            <div class="banner" role="alert">Bordplanen kunne ikke indlæses. <button class="link-button" @onclick="Load">Prøv igen</button></div>
+        }
+        <section class="summary" aria-label="Oversigt over bordplanen">
+            <div class="metric">
+                <span class="metric-icon purple"><Icon Name="people" /></span>
+                <div><div class="metric-label">Gæster i alt</div><strong>@Guests.Count</strong></div>
+            </div>
+            <div class="metric">
+                <span class="metric-icon green"><Icon Name="usercheck" /></span>
+                <div><div class="metric-label">Placerede gæster</div><strong>@Placed</strong></div>
+                <span class="metric-note">@Unplaced ikke placeret</span>
+            </div>
+            <div class="metric">
+                <span class="metric-icon peach"><Icon Name="table" /></span>
+                <div><div class="metric-label">Borde i lokalet</div><strong>@Tables.Count <small>/ 20</small></strong></div>
+            </div>
+            <div class="metric">
+                <span class="metric-icon yellow"><Icon Name="chair" /></span>
+                <div><div class="metric-label">Ledige siddepladser</div><strong>@(Capacity - Placed) <small>/ @Capacity</small></strong></div>
+                <span class="metric-note">@Placed optaget</span>
+            </div>
+        </section>
+
+        <div class="workspace">
+            <aside class="panel sidebar" aria-label="Gæste- og bordadministration">
+                <div class="tabs" aria-label="Administration">
+                    <button class="@(showTables ? "" : "active")" aria-pressed="@(!showTables)" disabled="@(!interactive)" @onclick="() => showTables = false"><Icon Name="people" /> Gæster <span>@Guests.Count</span></button>
+                    <button class="@(showTables ? "active" : "")" aria-pressed="@showTables" disabled="@(!interactive)" @onclick="() => showTables = true"><Icon Name="table" /> Borde <span>@Tables.Count</span></button>
+                </div>
+                @if (showTables)
+                {
+                    <div class="sidebar-head">
+                        <div class="section-title"><h2>Borde</h2></div>
+                        <p>Se ledige stole, eller vælg et bord for at redigere det.</p>
+                        <button class="button primary wide" disabled="@(!ready || busy || Tables.Count >= 20)" @onclick="NewTable"><Icon Name="plus" /> Tilføj bord</button>
+                    </div>
+                    <div class="rows table-rows">
+                        @foreach (var table in Tables)
+                        {
+                            var occupied = Guests.Count(guest => guest.TableId == table.Id);
+                            <div class="list-row" @key="table.Id">
+                                <button class="row-main" @onclick="() => EditTable(table)">
+                                    <span class="table-swatch @ShapeClass(table.Shape)"></span>
+                                    <span><strong>@table.Name</strong><small>@occupied af @table.Capacity optaget · @(table.Capacity - occupied) ledige</small></span>
+                                </button>
+                                @if (occupied == table.Capacity)
+                                {
+                                    <span class="full">Fuldt</span>
+                                }
+                                <button class="icon-button danger-hover" title="@($"Slet {table.Name}")" disabled="@busy" @onclick="() => ConfirmTableDelete(table)"><Icon Name="trash" /></button>
+                            </div>
+                        }
+                        @if (Tables.Count == 0)
+                        {
+                            <div class="small-empty"><span class="empty-icon"><Icon Name="table" /></span><strong>Ingen borde endnu</strong></div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="sidebar-head">
+                        <div class="section-title"><h2>Gæsteliste</h2></div>
+                        <p>Træk en gæst hen på en ledig stol.</p>
+                        <form class="add-guest" @onsubmit="AddGuest" @onsubmit:preventDefault>
+                            <input aria-label="Gæstens navn" placeholder="Gæstens navn" @bind="guestName" @bind:event="oninput" disabled="@(!ready || busy)" />
+                            <button class="button primary" type="submit" disabled="@(!ready || busy)" aria-label="Tilføj gæst"><Icon Name="plus" /><span>Tilføj</span></button>
+                        </form>
+                        @if (guestError is not null)
+                        {
+                            <p class="form-error" role="alert">@guestError</p>
+                        }
+                        <div class="search">
+                            <Icon Name="search" />
+                            <input aria-label="Søg efter gæst" placeholder="Søg efter gæst…" @bind="query" @bind:event="oninput" />
+                            @if (query.Length > 0)
+                            {
+                                <button type="button" class="icon-button" title="Ryd søgning" @onclick='() => query = ""'><Icon Name="close" /></button>
+                            }
+                        </div>
+                    </div>
+                    <div class="rows guest-rows">
+                        @foreach (var section in GuestGroups())
+                        {
+                            <div class="guest-group" data-unseat="@(!section.Placed ? "true" : null)">
+                                <div class="group-label"><span class="group-dot @(section.Placed ? "placed" : "")"></span>@section.Label <b>@section.Guests.Count</b></div>
+                                @foreach (var guest in section.Guests)
+                                {
+                                    <div class="list-row @(selectedGuest == guest.Id ? "selected" : "")" @key="guest.Id">
+                                        <button class="row-main guest-source" data-guest="@guest.Id" data-name="@guest.Name" aria-pressed="@(selectedGuest == guest.Id)" title="@($"Vælg eller træk {guest.Name}")" @onclick="() => SelectGuest(guest.Id)">
+                                            <span class="avatar @GuestColor(guest.Id)"><Icon Name="person" /></span>
+                                            <span><strong>@guest.Name</strong>
+                                                @if (guest.TableId is int tableId)
+                                                {
+                                                    <small>@TableName(tableId) · Stol @guest.Seat</small>
+                                                }
+                                            </span>
+                                        </button>
+                                        <button class="icon-button row-action" title="@($"Rediger {guest.Name}")" disabled="@busy" @onclick="() => EditGuest(guest)"><Icon Name="edit" /></button>
+                                        <button class="icon-button row-action danger-hover" title="@($"Slet {guest.Name}")" disabled="@busy" @onclick="() => ConfirmGuestDelete(guest)"><Icon Name="trash" /></button>
+                                    </div>
+                                }
+                                @if (!section.Placed && section.Guests.Count == 0)
+                                {
+                                    <div class="small-empty">
+                                        @if (Guests.Count == 0)
+                                        {
+                                            <span class="empty-icon"><Icon Name="people" /></span>
+                                            <strong>Ingen gæster endnu</strong>
+                                            <small>Tilføj jeres første gæst ovenfor.</small>
+                                        }
+                                        else
+                                        {
+                                            <small>@(query.Length > 0 ? "Ingen match her." : "Slip en gæst her for at frigive stolen.")</small>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                    <div class="sidebar-footer">
+                        <button type="button" class="button subtle" disabled="@(Placed < 2 || busy)" @onclick="OpenSwap"><Icon Name="swap" /> Byt pladser</button>
+                        <div class="trash-target" data-trash="true" title="Træk en gæst hertil for at slette"><Icon Name="trash" /></div>
+                    </div>
+                }
+            </aside>
+
+            <section class="panel board" aria-labelledby="room-heading">
+                <div class="board-head">
+                    <div class="board-title"><span class="board-icon"><Icon Name="room" /></span><div><h2 id="room-heading">Bryllupslokalet</h2><p>Træk borde og gæster rundt for at indrette lokalet.</p></div></div>
+                    <button type="button" class="button primary" disabled="@(!ready || busy || Tables.Count >= 20)" @onclick="NewTable"><Icon Name="plus" /> Tilføj bord</button>
+                </div>
+
+                <div class="board-content">
+                    <div class="board-tools">
+                        <div class="legend"><span><i class="free-chair"></i> Ledig stol</span><span><i class="taken-chair"></i> Optaget stol</span></div>
+                        <div class="zoom" aria-label="Zoom">
+                            <button type="button" title="Zoom ud" disabled="@(zoom <= 75)" @onclick="() => zoom -= 25"><Icon Name="minus" /></button>
+                            <button type="button" class="zoom-value" title="Nulstil zoom" @onclick="() => zoom = 100">@(zoom)%</button>
+                            <button type="button" title="Zoom ind" disabled="@(zoom >= 200)" @onclick="() => zoom += 25"><Icon Name="plus" /></button>
+                        </div>
+                    </div>
+                    <div class="floor-scroll">
+                        <div class="floor-stage" style="@($"--zoom:{N(zoom / 100.0)}")">
+                            <svg class="floor" viewBox="@($"0 0 {Room.Width} {Room.Height}")" aria-label="Bordplan set oppefra" data-room="true">
+                                <defs>
+                                    <pattern id="floor-grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#c0b3d6" opacity=".56" /></pattern>
+                                </defs>
+                                <rect width="@Room.Width" height="@Room.Height" fill="url(#floor-grid)" />
+                                <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
+                                @foreach (var table in Tables)
+                                {
+                                    var size = Room.Size(table.Shape);
+                                    var bound = Room.Bounds(table);
+                                    <g @key="table.Id" class="table-object" data-table="@table.Id" data-x="@N(table.X)" data-y="@N(table.Y)" data-bx="@N(bound.X)" data-by="@N(bound.Y)" transform="@($"translate({N(table.X)} {N(table.Y)})")">
+                                        <g transform="@($"rotate({table.Rotation})")">
+                                            <g class="@($"table-surface {ShapeClass(table.Shape)}")" data-move="true" role="button" tabindex="0" aria-label="@($"Rediger {table.Name}. Brug piletasterne til at flytte bordet.")" @onclick="() => EditTable(table)" @onkeydown="e => TableKey(e, table)">
+                                                <title>@table.Name · @WeddingTable.Label(table.Shape) · @table.Capacity stole</title>
+                                                @if (table.Shape == Shape.Round)
+                                                {
+                                                    <circle r="@size.X" /><circle class="inset" r="@(size.X - 7)" />
+                                                }
+                                                else
+                                                {
+                                                    <rect x="@(-size.X)" y="@(-size.Y)" width="@(size.X * 2)" height="@(size.Y * 2)" rx="12" />
+                                                    <rect class="inset" x="@(-size.X + 7)" y="@(-size.Y + 7)" width="@(size.X * 2 - 14)" height="@(size.Y * 2 - 14)" rx="7" />
+                                                }
+                                                <g transform="@($"rotate({-table.Rotation})")" class="table-label">
+                                                    <text text-anchor="middle" y="-2">@ShortName(table.Name)</text>
+                                                    <text text-anchor="middle" y="18" class="table-sub">@Guests.Count(guest => guest.TableId == table.Id)/@table.Capacity optaget</text>
+                                                </g>
+                                            </g>
+                                            @for (var index = 1; index <= table.Capacity; index++)
+                                            {
+                                                var seat = index;
+                                                var chair = Room.Chair(table.Shape, table.Capacity, seat);
+                                                var guest = Seats.GetValueOrDefault((table.Id, seat));
+                                                var label = $"{table.Name}, stol {seat}: {guest?.Name ?? "ledig"}";
+                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Id)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({-table.Rotation})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
+                                                    <title>@label</title>
+                                                    <rect x="-10" y="-10" width="20" height="20" rx="6" />
+                                                    @if (guest is not null)
+                                                    {
+                                                        <circle class="person-head" cy="-2.7" r="2.9" />
+                                                        <path class="person-body" d="M-5 5a5 5 0 0 1 10 0Z" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <g><text y="3.3" text-anchor="middle">@seat</text></g>
+                                                    }
+                                                </g>
+                                            }
+                                        </g>
+                                    </g>
+                                }
+                            </svg>
+                            @if (Tables.Count == 0)
+                            {
+                                <div class="floor-empty">
+                                    <div class="floor-illustration" aria-hidden="true">
+                                        <span class="illustration-spark left"><Icon Name="spark" /></span>
+                                        <span class="illustration-spark right"><Icon Name="spark" /></span>
+                                        <span class="mini-chair north"></span><span class="mini-chair east"></span>
+                                        <span class="mini-chair south"></span><span class="mini-chair west"></span>
+                                        <span class="mini-table"><Icon Name="heart" /></span>
+                                    </div>
+                                    <h3>Gør plads til festen</h3>
+                                    <p>Tilføj et bord for at begynde bordplanen.</p>
+                                    <button type="button" class="button primary" disabled="@(!ready || busy)" @onclick="NewTable"><Icon Name="plus" /> Tilføj første bord</button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                    <div class="board-footer">
+                        <div class="placement-hint">
+                            <Icon Name="cursor" />
+                            @if (selectedGuest is int id && Guests.FirstOrDefault(guest => guest.Id == id) is Guest selection)
+                            {
+                                <span>Vælg en stol til <strong>@selection.Name</strong>.</span>
+                                @if (selection.TableId is not null)
+                                {
+                                    <button class="link-button" @onclick="() => Unseat(selection.Id)">Frigiv plads</button>
+                                }
+                                <button class="icon-button" title="Fravælg gæst" @onclick="() => selectedGuest = null"><Icon Name="close" /></button>
+                            }
+                            else
+                            {
+                                <span>Træk i et bord for at flytte det.</span>
+                            }
+                        </div>
+                        <div class="plan-state @(IsComplete ? "complete" : "")"><span class="status-dot"></span>@PlanStatus</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    @if (notice is not null)
+    {
+        <div class="notice @(noticeError ? "notice-error" : "")" role="@(noticeError ? "alert" : "status")">
+            <span>@notice</span><button class="icon-button" title="Luk besked" @onclick="() => notice = null"><Icon Name="close" /></button>
+        </div>
+    }
+
+    @if (dialog is not null)
+    {
+        <dialog class="modal" aria-modal="true" aria-labelledby="dialog-title" data-dialog="true" @onkeydown="DialogKey">
+            <div class="modal-panel" role="document">
+                <header class="modal-head"><h2 id="dialog-title">@dialog.Title</h2><button class="icon-button" type="button" title="Luk" disabled="@busy" @onclick="CloseDialog"><Icon Name="close" /></button></header>
+                <form @onsubmit="SubmitDialog" @onsubmit:preventDefault>
+                    @if (dialog.Kind is "table" or "guest")
+                    {
+                        <label class="field">@(dialog.Kind == "table" ? "Bordnavn" : "Gæstenavn")
+                            <input @bind="editName" @bind:event="oninput" autofocus />
+                        </label>
+                        @if (dialog.Kind == "table")
+                        {
+                            <fieldset class="shape-field">
+                                <legend>Bordform</legend>
+                                <div class="shape-options">
+                                    @foreach (var shape in Enum.GetValues<Shape>())
+                                    {
+                                        <button class="@(editShape == shape ? "chosen" : "")" type="button" aria-pressed="@(editShape == shape)" @onclick="() => editShape = shape"><span class="table-swatch @ShapeClass(shape)"></span>@WeddingTable.Label(shape)</button>
+                                    }
+                                </div>
+                            </fieldset>
+                            <label class="field">Antal siddepladser <input type="text" inputmode="numeric" @bind="editCapacity" @bind:event="oninput" /></label>
+                            @if (dialog.Id is int tableId)
+                            {
+                                <div class="modal-tools">
+                                    <button type="button" class="button subtle" disabled="@busy" @onclick="() => RotateTable(tableId)"><Icon Name="rotate" /> Rotér 90°</button>
+                                    <button type="button" class="button subtle danger-text" disabled="@busy" @onclick="() => ConfirmTableDelete(Tables.Single(table => table.Id == tableId))"><Icon Name="trash" /> Slet bord</button>
+                                </div>
+                            }
+                        }
+                    }
+                    else if (dialog.Kind == "swap")
+                    {
+                        <label class="field">Første gæst <select @bind="swapFirst"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@guest.Name · @TableName(guest.TableId!.Value)</option> }</select></label>
+                        <label class="field">Anden gæst <select @bind="swapSecond"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@guest.Name · @TableName(guest.TableId!.Value)</option> }</select></label>
+                    }
+                    else
+                    {
+                        <p class="dialog-description">@dialog.Description</p>
+                    }
+                    @if (dialogError is not null)
+                    {
+                        <p class="form-error" role="alert">@dialogError</p>
+                    }
+                    <footer class="modal-actions">
+                        <button type="button" class="button subtle" disabled="@busy" @onclick="CloseDialog">Annuller</button>
+                        <button type="submit" class="button @(dialog.Destructive ? "destructive" : "primary")" disabled="@busy">@dialog.Action</button>
+                    </footer>
+                </form>
+            </div>
+        </dialog>
+    }
+</div>

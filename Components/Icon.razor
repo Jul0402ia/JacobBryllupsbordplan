@@ -1,0 +1,29 @@
+<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    @switch (Name)
+    {
+        case "heart": <path d="M20.8 8.6c0 4.6-8.8 9.5-8.8 9.5S3.2 13.2 3.2 8.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.8 1.6Z" /> break;
+        case "people": <circle cx="9" cy="8" r="3" /><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-14a3 3 0 0 1 0 6m5 8v-2a4 4 0 0 0-3-3.9" /> break;
+        case "person": <circle cx="12" cy="8" r="3" /><path d="M6 20v-1a6 6 0 0 1 12 0v1" /> break;
+        case "check": <path d="m5 12 4 4L19 6" /> break;
+        case "usercheck": <circle cx="9" cy="8" r="3" /><path d="M3 19v-2a4 4 0 0 1 4-4h3m5 3 2 2 4-5" /> break;
+        case "table": <rect x="3" y="8" width="18" height="6" rx="2" /><path d="M6 14v5m12-5v5" /> break;
+        case "chair": <path d="M6 14V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v9M4 14h16v3H4zm2 3v3m12-3v3" /> break;
+        case "room": <rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 10h7V3m4 18v-7h7" /> break;
+        case "plus": <path d="M12 5v14M5 12h14" /> break;
+        case "minus": <path d="M5 12h14" /> break;
+        case "search": <circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /> break;
+        case "edit": <path d="m14 6 4 4M5 19l4-1L20 7l-4-4L5 14z" /> break;
+        case "trash": <path d="M4 7h16m-11 0V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" /> break;
+        case "grip": <path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3" /> break;
+        case "close": <path d="m6 6 12 12M18 6 6 18" /> break;
+        case "cursor": <path d="m5 3 14 9-7 1-3 7z" /> break;
+        case "rotate": <path d="M4 11a8 8 0 1 1 2 6m-2-6V5m0 6h6" /> break;
+        case "swap": <path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4" /> break;
+        case "arrow": <path d="M19 12H5m7-7-7 7 7 7" /> break;
+        case "spark": <path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z" /> break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}
