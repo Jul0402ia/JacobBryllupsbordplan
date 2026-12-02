@@ -268,7 +268,6 @@ a.button { text-decoration: none; }
 [data-copy], [data-copy] * { cursor: crosshair; }
 
 
-.buffet-choice { margin-bottom: 13px; }
 
 .board-view-tools { display: flex; align-items: center; gap: 7px; }
 .name-toggle { min-height: 32px; }
@@ -315,3 +314,62 @@ a.button { text-decoration: none; }
 .resize-handle:hover .resize-dot, .resize-handle:focus-visible .resize-dot { fill: #42236e; }
 .resize-handle:hover .resize-bar, .resize-handle:focus-visible .resize-bar { stroke: #42236e; }
 .seat:not(.occupied) { cursor: pointer; }
+
+/* Warm architectural finishes keep the seating and controls legible over the floor. */
+:root { background: #f7f4ef; --line: #e9e1d7; }
+.floor-scroll { border-color: #bfa382; background: #e7d6bf; }
+.floor { background: #ebcba4; box-shadow: inset 0 0 0 1px #926b49; }
+.plank-grooves { fill: none; stroke: #8d5f3b; stroke-width: 1.1; opacity: .46; }
+.plank-grain, .plank-grain-light { fill: none; stroke-width: .8; }
+.plank-grain { stroke: #925f3c; opacity: .19; }
+.plank-grain-light { stroke: #fff3da; opacity: .48; }
+.corner { stroke: #895e44; opacity: .66; }
+.seating-empty {
+    padding: 18px 22px;
+    background: #fffcf5ee;
+    border: 1px solid #dbbea2;
+    border-radius: 17px;
+    box-shadow: 0 5px 16px #67401c2b;
+}
+.seating-region .region-surface { fill: url(#linen-top); stroke: var(--table-edge); }
+.seating-region.round { --table-edge: #967050; }
+.seating-region.square { --table-edge: #658172; }
+.seating-region.rectangle { --table-edge: #99705e; }
+.seating-region .region-surface, .buffet-region .region-surface, .bar-region .region-surface {
+    filter: drop-shadow(0 3px 1.4px #56382054);
+}
+.dance-floor .region-surface { stroke: #786658; }
+.dance-floor .region-label { fill: #3e342a; paint-order: stroke; stroke: #f3eadfd9; stroke-width: 3px; }
+.buffet-region .region-surface { fill: url(#sideboard-top); stroke: #6a452d; }
+.bar-region .region-surface { fill: url(#bar-top); stroke: #1d3129; }
+.buffet-region .region-label, .bar-region .region-label {
+    fill: #fffaf0;
+    paint-order: stroke;
+    stroke: #553b2e;
+    stroke-width: 2.5;
+}
+.bar-region .region-label { stroke: #263d33; }
+.room-region.region-selected .region-surface { stroke: #644392; stroke-width: 3; }
+.region-decoration { pointer-events: none; }
+.table-setting circle { fill: #fffdf5; stroke: #998679; stroke-width: .65; }
+.table-setting .plate-rim { fill: none; stroke: #c4b8aa; }
+.table-setting path { fill: none; stroke: #998679; stroke-width: .85; stroke-linecap: round; }
+.buffet-tray rect { fill: #ddd1b8; stroke: #634834; stroke-width: .9; }
+.buffet-tray path { fill: none; stroke: #947a5e; stroke-width: .9; }
+.bar-mat { fill: #20342b; stroke: #658176; stroke-width: .8; }
+.bottle { stroke: #23322a; stroke-width: .8; }
+.bottle-amber { fill: #d6a56b; }
+.bottle-green { fill: #8db4a0; }
+.glass { fill: none; stroke: #f4e3b9; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.resize-dot { fill: #59406d; stroke: #fff5e3; stroke-width: .8; }
+.resize-bar { stroke: #59406d; filter: drop-shadow(0 0 1px #fff5e3); }
+.size-latched .resize-dot { fill: #2f7356; }
+.size-latched .resize-bar { stroke: #2f7356; }
+.chair-wood { fill: #88634a; stroke: #4a3327; stroke-width: 1.25; filter: drop-shadow(0 1px 1px #51352670); }
+.chair-back { fill: none; stroke: #e2bf98; stroke-width: 2.2; stroke-linecap: round; }
+.seat .chair-disc { fill: #fff9ee; stroke: #785b50; }
+.seat.occupied .chair-disc { fill: var(--avatar-bg); stroke: var(--avatar-ink); }
+.seat:hover .chair-disc, .seat:focus-visible .chair-disc { stroke: #69449b; stroke-width: 2; }
+.seat.drop-highlight .chair-disc { stroke: #248054; stroke-width: 3; fill: #d9f4de; }
+.seat.drop-refused .chair-disc { stroke: #b33a53; stroke-width: 3; }
+.service-choices { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
