@@ -23,18 +23,44 @@ export function connect(root, planner) {
     function start(event) {
         if (event.button !== 0 || drag || root.querySelector('dialog[open]')) return;
         suppressClick = false;
+        const room = root.querySelector('[data-room]');
+        if (!room || room.dataset.copy) return;
+        const seat = event.target.closest('[data-seat]');
+        const handle = event.target.closest('[data-rotate]');
+        const table = event.target.closest('[data-table]');
         const guest = event.target.closest('[data-guest]');
-        const table = event.target.closest('[data-move]')?.closest('[data-table]');
-        if (!guest && !table) return;
-
-        if (guest) {
-            drag = { guest, pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
-        } else {
-            const room = table.closest('[data-room]');
+        const movingChair = seat && table?.dataset.table === room.dataset.chairMode;
+        const start = { pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
+        if (handle || movingChair) {
+            const group = table.querySelector('[data-turn-group]');
             const point = roomPoint(room, event);
-            drag = { table, room, offsetX: point.x - Number(table.dataset.x),
-                offsetY: point.y - Number(table.dataset.y), startX: event.clientX,
-                startY: event.clientY, pointer: event.pointerId };
+            drag = {
+                ...start, table, room, group, chair: movingChair ? seat : null,
+                rotating: Boolean(handle), initialTransform: group.getAttribute('transform'),
+                initialAngle: Number(table.dataset.angle),
+                startAngle: Math.atan2(point.y - Number(table.dataset.y), point.x - Number(table.dataset.x))
+            };
+        } else if (guest) {
+            drag = { ...start, guest };
+        } else if (event.target.closest('[data-move]')) {
+            const point = roomPoint(room, event);
+            drag = { ...start, table, room, offsetX: point.x - Number(table.dataset.x),
+                offsetY: point.y - Number(table.dataset.y) };
+        }
+    }
+
+    function turn(event) {
+        const point = roomPoint(drag.room, event);
+        const radians = Math.atan2(point.y - Number(drag.table.dataset.y), point.x - Number(drag.table.dataset.x));
+        const rawAngle = drag.initialAngle + (radians - drag.startAngle) * 180 / Math.PI;
+        const closestStop = Math.round(rawAngle / 90) * 90;
+        const distance = Math.abs(rawAngle - closestStop);
+        drag.snap = distance <= (drag.snap ? 8 : 4);
+        drag.angle = drag.snap ? closestStop : rawAngle;
+        drag.group.setAttribute('transform', `rotate(${drag.angle}) scale(${drag.table.dataset.scale})`);
+        drag.group.querySelector('[data-upright]').setAttribute('transform', `rotate(${-drag.angle})`);
+        for (const seat of drag.group.querySelectorAll('[data-seat]')) {
+            seat.setAttribute('transform', `translate(${seat.dataset.chairX} ${seat.dataset.chairY}) rotate(${-drag.angle})`);
         }
     }
 
@@ -55,7 +81,14 @@ export function connect(root, planner) {
         }
         event.preventDefault();
 
-        if (drag.table) {
+        if (drag.rotating) {
+            turn(event);
+        } else if (drag.chair) {
+            const point = roomPoint(drag.group, event);
+            drag.x = point.x;
+            drag.y = point.y;
+            drag.chair.setAttribute('transform', `translate(${drag.x} ${drag.y}) rotate(${-drag.initialAngle})`);
+        } else if (drag.table) {
             const point = roomPoint(drag.room, event);
             const { width, height } = drag.room.viewBox.baseVal;
             const bx = Number(drag.table.dataset.bx);
@@ -87,7 +120,18 @@ export function connect(root, planner) {
         completed.guest?.classList.remove('drag-source');
         completed.highlight?.classList.remove('drop-highlight', 'drop-refused');
 
-        if (completed.table) {
+        if (completed.rotating || completed.chair) {
+            const { table, group, chair, initialAngle, initialTransform } = completed;
+            group.setAttribute('transform', initialTransform);
+            group.querySelector('[data-upright]').setAttribute('transform', `rotate(${-initialAngle})`);
+            for (const seat of group.querySelectorAll('[data-seat]')) {
+                seat.setAttribute('transform', `translate(${seat.dataset.chairX} ${seat.dataset.chairY}) rotate(${-initialAngle})`);
+            }
+            if (!cancelled) {
+                if (chair) send('EndChairDrag', Number(table.dataset.table), Number(chair.dataset.seat), completed.x, completed.y);
+                else send('EndRotation', Number(table.dataset.table), completed.angle);
+            }
+        } else if (completed.table) {
             // Restore the server-rendered transform until the validated drop is saved.
             completed.table.setAttribute('transform', `translate(${completed.table.dataset.x} ${completed.table.dataset.y})`);
             if (!cancelled) send('EndTableDrag', Number(completed.table.dataset.table), completed.x, completed.y);
@@ -109,6 +153,12 @@ export function connect(root, planner) {
     window.addEventListener('pointercancel', event => finish(event, true), options);
     root.addEventListener('lostpointercapture', event => finish(event, true), options);
     root.addEventListener('click', event => {
+        const room = event.target.closest('[data-room][data-copy]');
+        if (room && !suppressClick && !event.target.closest('[data-table]')) {
+            const point = roomPoint(room, event);
+            event.stopImmediatePropagation();
+            send('PlaceCopy', point.x, point.y);
+        }
         if (suppressClick && event.detail > 0) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -116,6 +166,8 @@ export function connect(root, planner) {
         }
     }, { ...options, capture: true });
     root.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && root.querySelector('[data-room][data-copy]')) send('CancelCopy');
+        if (event.target.closest('[data-rotate]') && ['ArrowLeft', 'ArrowRight'].includes(event.key)) event.preventDefault();
         if (event.target.closest('[data-move]') && [' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
             || event.target.closest('[data-seat]') && event.key === ' ') event.preventDefault();
     }, options);
