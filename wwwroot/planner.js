@@ -1,4 +1,4 @@
-import { drawRegion, measureRegion, regionDrag, snappedAngle, turnRegion } from './room-region.js';
+import { drawRegion, measureRegion, regionDrag, rotatePoint, snappedAngle, turnRegion } from './room-region.js';
 
 const connections = new WeakMap();
 
@@ -52,8 +52,8 @@ export function connect(root, planner) {
         if (guest) {
             drag = { ...start, guest };
         } else if (regionHandle) {
-            const shape = regionDrag(regionHandle, room);
             const origin = roomPoint(room, event);
+            const shape = regionDrag(regionHandle, room, origin);
             drag = { ...start, ...shape, origin, startAngle: pointerAngle(origin, shape.original.x, shape.original.y) };
         }
     }
@@ -78,9 +78,18 @@ export function connect(root, planner) {
         if (drag.region) {
             const point = roomPoint(drag.room, event);
             const { x, y, angle } = drag.original;
-            drag.next = drag.direction === 'rotate'
+            const dx = point.x - drag.origin.x;
+            const dy = point.y - drag.origin.y;
+            if (drag.isSide && drag.rotationGesture === undefined) {
+                const local = rotatePoint(dx, dy, -angle);
+                const across = Math.abs(local.x * drag.hx + local.y * drag.hy);
+                const along = Math.abs(local.x * drag.hy - local.y * drag.hx);
+                // Keep the first meaningful direction until the pointer is released.
+                drag.rotationGesture = along > across;
+            }
+            drag.next = drag.rotationGesture
                 ? turnRegion(drag, dragAngle(drag, point, x, y, angle))
-                : measureRegion(drag, point.x - drag.origin.x, point.y - drag.origin.y);
+                : measureRegion(drag, dx, dy);
             drag.region.classList.toggle('size-latched', Boolean(drag.sizeLatched));
             drawRegion(drag.region, drag.next);
         } else {
@@ -151,11 +160,11 @@ export function connect(root, planner) {
             const room = handle.closest('[data-room]');
             if (room.dataset.copy) return;
             const geometry = regionDrag(handle, room);
-            if (geometry.direction === 'rotate') {
-                const sign = Math.sign(directions[event.key][0]);
-                if (sign) saveRegion(geometry, turnRegion(geometry, geometry.original.angle + sign * (event.shiftKey ? 1 : 5)));
+            const [dx, dy] = directions[event.key];
+            if (geometry.isSide && event.shiftKey && dx) {
+                saveRegion(geometry, turnRegion(geometry, geometry.original.angle + Math.sign(dx) * 5));
             } else {
-                saveRegion(geometry, measureRegion(geometry, ...directions[event.key]));
+                saveRegion(geometry, measureRegion(geometry, dx, dy));
             }
         }
         if (event.key === ' ' && (handle || event.target.closest('[data-seat], [data-bar-slot]'))) event.preventDefault();
