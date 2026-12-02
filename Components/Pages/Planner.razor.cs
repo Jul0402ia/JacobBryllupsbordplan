@@ -134,7 +134,12 @@ public partial class Planner
             yield return new("Placeret", true, filtered.Where(guest => guest.TableId is not null).ToList());
     }
 
-    private string TableName(int id) => Tables.Any(table => table.Id == id && table.IsBuffet) ? "Buffet" : $"Bord {id}";
+    private string TableName(int id)
+    {
+        var table = Tables.FirstOrDefault(table => table.Id == id);
+        return !string.IsNullOrWhiteSpace(table?.Name) ? table.Name : table?.IsBuffet == true ? "Buffet" : $"Bord {id}";
+    }
+    private static string Ratio(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     private string GuestLabel(Guest guest)
         => duplicateNames.Contains(guest.NameKey) ? $"{guest.Name} (gæst {guest.Id})" : guest.Name;
@@ -146,11 +151,11 @@ public partial class Planner
         return duplicateNames.Contains(guest.NameKey) ? $"{shortName} · {guest.Id}" : shortName;
     }
 
-    private static int SeatLabelOffset(WeddingTable table, int seat, ChairPosition chair)
+    private static int SeatLabelOffset(WeddingTable table, int seat, (double X, double Y) chair)
     {
         var radians = table.Rotation * Math.PI / 180;
         var vertical = chair.X * Math.Sin(radians) + chair.Y * Math.Cos(radians);
-        var y = table.Y + vertical * Room.TableScale;
+        var y = table.Y + vertical;
         var distance = 19 + (seat % 2) * 15;
         if (vertical < 0 && y > (distance + 10) * Room.TableScale ||
             y > Room.Height - (distance + 8) * Room.TableScale)
@@ -197,13 +202,14 @@ public partial class Planner
     private async Task AddBuffet()
     {
         dialogError = null;
-        if (await Commit(Store.AddBuffet, message => dialogError = message)) dialog = null;
+        if (await Commit(() => Store.AddBuffet(editName), message => dialogError = message)) dialog = null;
     }
 
     private void EditTable(WeddingTable table)
     {
         if (!ready || busy) return;
         editCapacity = table.Capacity.ToString(Danish);
+        editName = table.Name;
         editShape = table.Shape;
         Open(new("table", "Rediger bord", "Gem ændringer", table.Id));
     }
@@ -267,7 +273,7 @@ public partial class Planner
                     dialogError = "Indtast et helt tal mellem 1 og 20.";
                     return;
                 }
-                change = () => Store.SaveTable(current.Id, editShape, capacity);
+                change = () => Store.SaveTable(current.Id, editName, editShape, capacity);
                 break;
             case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender, editRole); break;
             case "delete-table": change = () => Store.DeleteTable(current.Id!.Value); break;
@@ -298,12 +304,6 @@ public partial class Planner
         }
     }
 
-    private async Task ResetChairs(int id)
-    {
-        dialogError = null;
-        if (await Commit(() => Store.ResetChairs(id), message => dialogError = message)) dialog = null;
-    }
-
     private void SelectTable(int id)
     {
         if (!ready || busy || copyTable is not null) return;
@@ -328,27 +328,9 @@ public partial class Planner
         if (copyTable is null) ClearTable();
     }
 
-    private static void NoAction() { }
-
-    private Task RotateKey(KeyboardEventArgs args, WeddingTable table) => args.Key switch
-    {
-        "ArrowLeft" => Commit(() => Store.Rotate(table.Id, table.Rotation - (args.ShiftKey ? 1 : 5)), ErrorNotice),
-        "ArrowRight" => Commit(() => Store.Rotate(table.Id, table.Rotation + (args.ShiftKey ? 1 : 5)), ErrorNotice),
-        _ => Task.CompletedTask
-    };
-
-    [JSInvokable]
-    public Task EndRotation(int id, double angle) => DragChange(() => Store.Rotate(id, angle));
-
     [JSInvokable]
     public Task EndRegionDrag(int? tableId, double x, double y, double width, double height, double rotation)
         => DragChange(() => Store.SaveRegion(tableId, new RoomRectangle(x, y, width, height, rotation)));
-
-    [JSInvokable]
-    public Task ReturnChair(int id, int seat) => DragChange(() => Store.ReturnChair(id, seat));
-
-    [JSInvokable]
-    public Task EndChairDrag(int id, int seat, double x, double y) => DragChange(() => Store.MoveChair(id, seat, x, y));
 
     [JSInvokable]
     public Task PlaceCopy(double x, double y) => InvokeAsync(async () =>
@@ -399,25 +381,8 @@ public partial class Planner
         => args.Key switch
         {
             "Enter" or " " => ClickSeat(table, seat, guest),
-            "Home" => ReturnChair(table, seat),
             _ => Task.CompletedTask
         };
-
-    private async Task TableKey(KeyboardEventArgs args, WeddingTable table)
-    {
-        if (args.Key is "Enter" or " ")
-        {
-            SelectTable(table.Id);
-            return;
-        }
-        var (dx, dy) = args.Key switch
-        {
-            "ArrowLeft" => (-12, 0), "ArrowRight" => (12, 0),
-            "ArrowUp" => (0, -12), "ArrowDown" => (0, 12), _ => (0, 0)
-        };
-        if ((dx, dy) != (0, 0))
-            await Commit(() => Store.MoveTable(table.Id, table.X + dx, table.Y + dy), ErrorNotice);
-    }
 
     private void ErrorNotice(string message)
     {
@@ -432,15 +397,6 @@ public partial class Planner
     }
 
     private Task Unseat(int guestId) => PlaceGuest(guestId, null, null);
-
-    [JSInvokable]
-    public Task EndTableDrag(int id, double x, double y) => InvokeAsync(async () =>
-    {
-        var change = Commit(() => Store.MoveTable(id, x, y), ErrorNotice);
-        StateHasChanged();
-        await change;
-        StateHasChanged();
-    });
 
     [JSInvokable]
     public Task EndGuestDrag(int id, string target, int? table, int? seat) => InvokeAsync(async () =>

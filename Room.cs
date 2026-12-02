@@ -1,14 +1,14 @@
 namespace JacobBryllupsbordplan;
 
-public sealed record ChairPosition(double X, double Y, bool FixedInRoom = false);
+public readonly record struct RoomLimits(double MinWidth, double MinHeight,
+    double WidthFactor = 1, double HeightFactor = 1, double Margin = 0);
 
 public static class Room
 {
     public const int Width = 1000;
     public const int Height = 580;
     public const double TableScale = 0.62;
-    public const int ChairRadius = 11;
-    private const int Padding = 5;
+    public static readonly RoomLimits DanceLimits = new(DanceFloor.MinimumWidth, DanceFloor.MinimumHeight);
 
     public static (double X, double Y) Size(Shape shape) => shape switch
     {
@@ -66,33 +66,31 @@ public static class Room
         return [top, right, bottom, capacity - top - right - bottom];
     }
 
-    public static ChairPosition Chair(WeddingTable table, int seat)
+    public static RoomRectangle TableRectangle(WeddingTable table)
     {
-        if (table.CustomChairs.TryGetValue(seat, out var custom))
-            return custom.FixedInRoom ? ToTable(table, custom.X, custom.Y) : custom;
-        return StartingChair(table, seat);
+        if (table.IsBuffet)
+            return new(table.X, table.Y, table.BuffetWidth, table.BuffetHeight, table.Rotation);
+        var (x, y) = Size(table.Shape);
+        return new(table.X, table.Y, table.TableWidth > 0 ? table.TableWidth : 2 * x * TableScale,
+            table.TableHeight > 0 ? table.TableHeight : 2 * y * TableScale, table.Rotation);
     }
 
-    public static ChairPosition StartingChair(WeddingTable table, int seat)
+    public static (double X, double Y) ChairRatio(WeddingTable table, int seat)
     {
+        var size = Size(table.Shape);
         var (x, y) = Chair(table.Shape, table.Capacity, seat, table.UseCurrentChairLayout);
-        return new ChairPosition(x, y);
+        return (x / (2 * size.X), y / (2 * size.Y));
     }
 
-    public static ChairPosition ToRoom(WeddingTable table, double x, double y)
+    public static RoomLimits TableLimits(WeddingTable table)
     {
-        var angle = table.Rotation * Math.PI / 180;
-        return new ChairPosition(table.X + (x * Math.Cos(angle) - y * Math.Sin(angle)) * TableScale,
-            table.Y + (x * Math.Sin(angle) + y * Math.Cos(angle)) * TableScale);
-    }
-
-    public static ChairPosition ToTable(WeddingTable table, double x, double y)
-    {
-        var angle = table.Rotation * Math.PI / 180;
-        var dx = (x - table.X) / TableScale;
-        var dy = (y - table.Y) / TableScale;
-        return new ChairPosition(dx * Math.Cos(angle) + dy * Math.Sin(angle),
-            -dx * Math.Sin(angle) + dy * Math.Cos(angle));
+        if (table.IsBuffet) return new RoomLimits(55, 30);
+        var size = Size(table.Shape);
+        var ratios = Enumerable.Range(1, table.Capacity).Select(seat => ChairRatio(table, seat)).ToArray();
+        var minScale = table.Capacity >= 16 ? 0.82 : 0.7;
+        return new RoomLimits(2 * size.X * TableScale * minScale, 2 * size.Y * TableScale * minScale,
+            Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.X))),
+            Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.Y))), 8);
     }
 
     public static (double X, double Y) RectangleBounds(double width, double height, double angle)
@@ -103,31 +101,12 @@ public static class Room
         return ((width * cos + height * sin) / 2, (width * sin + height * cos) / 2);
     }
 
-    public static (double X, double Y) Bounds(WeddingTable table)
-    {
-        if (table.IsBuffet)
-            return RectangleBounds(table.BuffetWidth, table.BuffetHeight, table.Rotation);
-        var size = Size(table.Shape);
-        var angle = table.Rotation * Math.PI / 180;
-        var cos = Math.Cos(angle);
-        var sin = Math.Sin(angle);
-        var x = table.Shape == Shape.Round ? size.X : Math.Abs(size.X * cos) + Math.Abs(size.Y * sin);
-        var y = table.Shape == Shape.Round ? size.Y : Math.Abs(size.X * sin) + Math.Abs(size.Y * cos);
-        for (var seat = 1; seat <= table.Capacity; seat++)
-        {
-            if (table.CustomChairs.GetValueOrDefault(seat)?.FixedInRoom == true) continue;
-            var chair = Chair(table, seat);
-            x = Math.Max(x, Math.Abs(chair.X * cos - chair.Y * sin) + ChairRadius);
-            y = Math.Max(y, Math.Abs(chair.X * sin + chair.Y * cos) + ChairRadius);
-        }
-        return (x * TableScale + Padding, y * TableScale + Padding);
-    }
-
     public static void Clamp(WeddingTable table)
     {
-        var (x, y) = Bounds(table);
-        table.X = Math.Clamp(table.X, x, Width - x);
-        table.Y = Math.Clamp(table.Y, y, Height - y);
+        var rectangle = TableRectangle(table).Fit(TableLimits(table));
+        (table.X, table.Y) = (rectangle.X, rectangle.Y);
+        if (!table.IsBuffet && (table.TableWidth > 0 || table.TableHeight > 0))
+            (table.TableWidth, table.TableHeight) = (rectangle.Width, rectangle.Height);
     }
 
     public static (double X, double Y) NewPosition(List<WeddingTable> tables)
