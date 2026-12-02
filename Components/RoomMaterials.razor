@@ -1,29 +1,4 @@
 <defs>
-    <linearGradient id="oak-warm" x2="0%" y2="100%">
-        <stop stop-color="#e0b98e" />
-        <stop offset=".45" stop-color="#eac8a2" />
-        <stop offset="1" stop-color="#d9af83" />
-    </linearGradient>
-    <linearGradient id="oak-pale" x2="0%" y2="100%">
-        <stop stop-color="#ead1ad" />
-        <stop offset=".63" stop-color="#f0d7b4" />
-        <stop offset="1" stop-color="#e5c7a2" />
-    </linearGradient>
-    <pattern id="oak-planks" width="760" height="140" patternUnits="userSpaceOnUse">
-        @foreach (var board in Boards)
-        {
-            <g transform="@($"translate({board.X} {board.Y})")">
-                <rect width="@board.Width" height="14" fill="@board.Fill" />
-                <path class="oak-seam" d="@($"M0 13.8H{board.Width}M.4 0v14")" />
-                <path class="oak-grain" d="@($"M3 {board.GrainY}q{board.Width / 4} -1.7 {board.Width / 2} 0t{board.Width / 2 - 7} 0")" />
-                <path class="oak-grain-light" d="@($"M4 {board.GrainY + 3}q{board.Width / 4} 1.6 {board.Width / 2} 0t{board.Width / 2 - 9} 0")" />
-                @if (board.Knot)
-                {
-                    <ellipse class="oak-knot" cx="@(board.Width / 3)" cy="7" rx="4" ry="1.3" />
-                }
-            </g>
-        }
-    </pattern>
     <pattern id="dance-tiles" width="32" height="32" patternUnits="userSpaceOnUse">
         <rect width="32" height="32" fill="#e8e2d9" />
         <path d="M0 0h16v16H0zm16 16h16v16H16z" fill="#c1b4a9" />
@@ -46,27 +21,3 @@
         <stop offset="1" stop-color="#253b33" />
     </linearGradient>
 </defs>
-
-
-@code {
-    private static readonly Board[] Boards = BuildBoards();
-    private sealed record Board(int X, int Y, int Width, string Fill, int GrainY, bool Knot);
-
-    private static Board[] BuildBoards()
-    {
-        string[] palette = ["#d3a779", "#ddb389", "#e6bf95", "#dab086", "#e9c49e",
-            "#dfb78e", "url(#oak-pale)", "#d8aa7d", "url(#oak-warm)", "#e3bc94"];
-        var random = new Random(79);
-        var boards = new List<Board>();
-        for (var y = 0; y < 140; y += 14)
-        {
-            for (var x = -random.Next(30, 180); x < 760;)
-            {
-                var width = random.Next(120, 236);
-                boards.Add(new Board(x, y, width, palette[random.Next(palette.Length)], random.Next(3, 10), random.Next(6) == 0));
-                x += width;
-            }
-        }
-        return boards.ToArray();
-    }
-}

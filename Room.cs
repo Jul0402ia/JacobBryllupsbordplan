@@ -94,6 +94,21 @@ public static class Room
         return (x / (2 * size.X), y / (2 * size.Y));
     }
 
+    public static double ChairFacing(Shape shape, (double X, double Y) ratio)
+    {
+        if (shape == Shape.Round) return Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
+        if (Math.Abs(ratio.X) > .5) return ratio.X > 0 ? 90 : -90;
+        return ratio.Y > 0 ? 180 : 0;
+    }
+
+    public static (double X, double Y) PlaceSettingRatio(Shape shape, (double X, double Y) chair)
+    {
+        if (shape == Shape.Round) return (chair.X * .64, chair.Y * .64);
+        return Math.Abs(chair.X) > .5
+            ? (Math.CopySign(.39, chair.X), chair.Y)
+            : (chair.X, Math.CopySign(.38, chair.Y));
+    }
+
     public static RoomLimits TableLimits(WeddingTable table)
     {
         if (table.IsServiceTable) return new RoomLimits(55, 30);

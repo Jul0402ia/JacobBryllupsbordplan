@@ -1,0 +1,75 @@
+@foreach (var dish in Dishes)
+{
+    <g class="@($"region-decoration buffet-dish {dish.Kind}")" data-decor-x="@N(dish.X)" data-decor-y="@N(dish.Y)"
+       transform="@($"translate({N(dish.X * Width)} {N(dish.Y * Height)}) scale({N(Math.Min(1, Math.Min(Width / 95, Height / 55)))})")">
+        <title>@dish.Label</title>
+        @switch (dish.Kind)
+        {
+            case "roast":
+                <rect class="serving-tray" x="-14" y="-7.5" width="28" height="15" rx="4" />
+                <path class="roast-crust" d="M-11 0q1-5 7-5H5q5-1 6 4l-2 5H-8q-4 0-3-4Z" />
+                <path class="roast-slices" d="M-7-4l-1 7m5-7l-1 8m5-8-1 8m5-8-1 8m5-7-1 6" />
+                <path class="buffet-herbs" d="M-11 4l5-1m-4-1 2 3m16-9 4 2" />
+                break;
+            case "potatoes":
+                <rect class="serving-tray" x="-13" y="-7.6" width="26" height="15.2" rx="3.5" />
+                @foreach (var (x, y) in PotatoPieces)
+                {
+                    <ellipse class="roast-potato" cx="@x" cy="@y" rx="2.55" ry="1.7" />
+                }
+                <path class="buffet-herbs" d="M-8 3l3-3m5 1 4-2m4 3 2-2" />
+                break;
+            case "salad":
+                <g transform="translate(-6.2) scale(.66)">
+                    <ellipse class="serving-tray" rx="13" ry="8" />
+                    <ellipse class="salad-base" rx="10.8" ry="6" />
+                    <path class="salad-ribbons" d="M-9-1q2-4 5 0t5-1t6 0m-16 3q2-2 5 1t5 0t6 0m-10 2q2-2 5 0" />
+                    <circle class="cherry-tomato" cx="-5.5" cy="-2" r="1.3" />
+                    <circle class="cherry-tomato" cx="4.3" cy=".8" r="1.2" />
+                    <circle class="cherry-tomato" cx="-.3" cy="3" r="1" />
+                </g>
+                <ellipse class="serving-tray" cx="8.1" rx="6.2" ry="5.3" />
+                <ellipse class="slaw-base" cx="8.1" rx="4.85" ry="4" />
+                <path class="slaw-strands" d="M4.6-.3q2.2-2 5 .4m-3.4 1.3q1-1 4.1 .3M7-2q2-.9 4.1 .6" />
+                break;
+            case "bread":
+                <rect class="bread-basket" x="-13" y="-7.5" width="26" height="15" rx="4" />
+                <path class="bread-rolls" d="M-10 3q-2-7 3-7 4 0 3 6l-1 2zm7 0q-2-7 3-7 4 0 3 6l-1 2zm7 0q-2-7 3-7 4 0 3 6l-1 2Z" />
+                <path class="bread-scores" d="M-9-1l2 1m-1 1 2 1m4-3 2 1m-1 1 2 1m4-3 2 1m-1 1 2 1" />
+                break;
+            case "dressings":
+                <rect class="serving-tray" x="-13.5" y="-6" width="27" height="12" rx="3" />
+                <circle class="dressing-bowl dressing-cream" cx="-8" r="3.75" />
+                <circle class="dressing-bowl dressing-herb" r="3.75" />
+                <circle class="dressing-bowl dressing-red" cx="8" r="3.75" />
+                <path class="serving-spoon" d="M-9-1l2-4m6 4 2-4m6 4 2-4" />
+                break;
+            case "plates":
+                <circle class="stack-shadow" cx="-5" cy="1.2" r="6.8" />
+                <circle class="plate-stack" cx="-5" cy=".1" r="6.6" />
+                <circle class="plate-stack-rim" cx="-5" cy=".1" r="4.45" />
+                <rect class="buffet-napkins" x="3.5" y="-5.5" width="8.5" height="11" rx="1" />
+                <path class="buffet-cutlery" d="M6-4v8m2-8v8m2-8v8" />
+                break;
+        }
+    </g>
+}
+
+@code {
+    private static readonly (string Kind, string Label, double X, double Y)[] Dishes =
+    [
+        ("roast", "Skiver af stegt kød", -.35, -.26),
+        ("potatoes", "Ovnstegte kartofler og urter", 0, -.26),
+        ("salad", "Grøn salat med tomater og kålsalat", .35, -.26),
+        ("bread", "Brødkurv", -.35, .26),
+        ("dressings", "Tre dressinger", 0, .26),
+        ("plates", "Tallerkener, servietter og bestik", .35, .26)
+    ];
+
+    private static readonly (int X, int Y)[] PotatoPieces =
+        [(-8, -3), (-3, -3), (2, -3), (7, -3), (-9, 1), (-4, 2), (1, 1), (6, 2), (9, 0)];
+
+    [Parameter] public double Width { get; set; }
+    [Parameter] public double Height { get; set; }
+    private static string N(double value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
+}

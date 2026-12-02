@@ -348,8 +348,6 @@ a.button { text-decoration: none; }
 .table-setting circle { fill: #fffdf5; stroke: #998679; stroke-width: .65; }
 .table-setting .plate-rim { fill: none; stroke: #c4b8aa; }
 .table-setting path { fill: none; stroke: #998679; stroke-width: .85; stroke-linecap: round; }
-.buffet-tray rect { fill: #ddd1b8; stroke: #634834; stroke-width: .9; }
-.buffet-tray path { fill: none; stroke: #947a5e; stroke-width: .9; }
 .bar-mat { fill: #20342b; stroke: #658176; stroke-width: .8; }
 .bottle { stroke: #23322a; stroke-width: .8; }
 .bottle-amber { fill: #d6a56b; }
@@ -368,11 +366,6 @@ a.button { text-decoration: none; }
 .seat.drop-refused .chair-disc { stroke: #b33a53; stroke-width: 3; }
 .service-choices { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
 
-.oak-seam { fill: none; stroke: #876249; stroke-width: .66; opacity: .48; }
-.oak-grain, .oak-grain-light { fill: none; stroke-width: .52; }
-.oak-grain { stroke: #996a4b; opacity: .23; }
-.oak-grain-light { stroke: #fff1d2; opacity: .47; }
-.oak-knot { fill: none; stroke: #8c644c; stroke-width: .7; opacity: .3; }
 .entrance-stone { fill: #b7ac97; stroke: #7d7568; stroke-width: 1; }
 .door-jamb { fill: #68462e; stroke: #4a3123; stroke-width: .8; }
 .door-leaf { fill: #a67147; stroke: #624232; stroke-width: .9; }
@@ -383,11 +376,6 @@ a.button { text-decoration: none; }
 .crescent-counter, .bar-rail, .bar-inner-edge { vector-effect: non-scaling-stroke; }
 .bar-rail, .bar-inner-edge { fill: none; stroke: #ba9871; stroke-width: 1.2; pointer-events: none; }
 .bar-inner-edge { stroke: #819689; stroke-width: .85; }
-.buffet-tray .salad-bed { fill: #6a8050; stroke: #48613a; stroke-width: .55; }
-.buffet-tray .salad-leaves { stroke: #b4c37a; stroke-width: 1.25; stroke-linecap: round; }
-.salad-tomato { fill: #cd6450; }
-.buffet-tray .bread-rolls { fill: #c99353; stroke: #825932; stroke-width: .65; }
-.buffet-tray .bread-scores { stroke: #f3cf95; stroke-width: .7; }
 .bartender-choice { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; margin: -2px 0 9px; }
 .bartender-choice input { accent-color: var(--purple); }
 .edit-bartender { margin-bottom: 14px; }
@@ -400,3 +388,29 @@ a.button { text-decoration: none; }
 .bartender-station.drop-highlight .bartender-disc { fill: #d9f4de; stroke: #248054; stroke-width: 2; }
 .bartender-station.drop-refused .bartender-disc { fill: #fbe0de; stroke: #b33a53; stroke-width: 2; }
 .bartender-label { pointer-events: none; font-size: 10px; font-weight: 800; fill: #32271e; stroke: #f5e1c4; stroke-width: 2.6; paint-order: stroke; }
+
+.glass-tray { fill: #263b32; stroke: #b39370; stroke-width: .8; }
+.glass-reflection { fill: none; stroke: #fff7dd; stroke-width: .7; stroke-linecap: round; }
+.buffet-dish .serving-tray { fill: #eee3cc; stroke: #8d7058; stroke-width: .8; }
+.roast-crust { fill: #935343; stroke: #5b3325; stroke-width: .85; }
+.roast-slices { fill: none; stroke: #eab29a; stroke-width: 1.2; stroke-linecap: round; }
+.roast-potato { fill: #d3a158; stroke: #a76e36; stroke-width: .55; }
+.buffet-herbs { fill: none; stroke: #567244; stroke-width: 1.1; stroke-linecap: round; }
+.salad-base { fill: #678451; }
+.salad-ribbons { fill: none; stroke: #b8c779; stroke-width: 1.35; stroke-linecap: round; }
+.cherry-tomato { fill: #c55040; stroke: #efaa6d; stroke-width: .35; }
+.bread-basket { fill: #986f4e; stroke: #65462e; stroke-width: .8; }
+.buffet-dish .bread-rolls { fill: #d5a361; stroke: #e7c185; stroke-width: .55; }
+.buffet-dish .bread-scores { fill: none; stroke: #93613f; stroke-width: .7; }
+.dressing-bowl { stroke: #ac9277; stroke-width: .7; }
+.dressing-cream { fill: #fff3c8; }
+.dressing-herb { fill: #8b9b66; }
+.dressing-red { fill: #a85640; }
+.serving-spoon { fill: none; stroke: #faf3e6; stroke-width: .9; stroke-linecap: round; }
+.stack-shadow { fill: #b39c82; }
+.plate-stack { fill: #fffaf1; stroke: #aa9076; stroke-width: .8; }
+.plate-stack-rim { fill: none; stroke: #cebda9; stroke-width: .75; }
+.buffet-napkins { fill: #c0aa8d; stroke: #95785c; stroke-width: .55; }
+.buffet-cutlery { fill: none; stroke: #fff3dd; stroke-width: .8; stroke-linecap: round; }
+.slaw-base { fill: #b98d6a; }
+.slaw-strands { fill: none; stroke: #f0c992; stroke-width: .8; stroke-linecap: round; }

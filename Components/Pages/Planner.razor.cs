@@ -141,13 +141,6 @@ public partial class Planner
         var table = Tables.FirstOrDefault(table => table.Id == id);
         return !string.IsNullOrWhiteSpace(table?.Name) ? table.Name : table?.IsServiceTable == true ? (table.IsBar ? "Bar" : "Buffet") : $"Bord {id}";
     }
-    private static double ChairFacing(Shape shape, (double X, double Y) ratio)
-    {
-        if (shape == Shape.Round) return Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
-        if (Math.Abs(ratio.X) > .5) return ratio.X > 0 ? 90 : -90;
-        return ratio.Y > 0 ? 180 : 0;
-    }
-
     private static string Ratio(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     private string GuestLabel(Guest guest)
