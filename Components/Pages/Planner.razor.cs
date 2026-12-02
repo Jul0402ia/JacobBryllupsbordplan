@@ -8,7 +8,7 @@ namespace JacobBryllupsbordplan.Components.Pages;
 public partial class Planner
 {
     private static readonly CultureInfo Danish = CultureInfo.GetCultureInfo("da-DK");
-    private SeatingPlan plan = new([], []);
+    private SeatingPlan plan = new([], [], new DanceFloor());
     private Dictionary<(int Table, int Seat), Guest> Seats = [];
     private ElementReference root;
     private IJSObjectReference? module;
@@ -18,6 +18,14 @@ public partial class Planner
     private int zoom = 100;
     private int? selectedGuest, activeTable, copyTable;
     private GuestGender newGender, editGender;
+    private WeddingRole editRole;
+    private HashSet<string> duplicateNames = [];
+    private bool showGuestNames = true;
+    private DanceFloor Floor => plan.DanceFloor;
+    private static readonly DanceFloor DefaultFloor = new();
+    private bool CanReset => Tables.Count > 0 || Guests.Count > 0 ||
+        Floor.X != DefaultFloor.X || Floor.Y != DefaultFloor.Y ||
+        Floor.Width != DefaultFloor.Width || Floor.Height != DefaultFloor.Height;
     private WeddingTable? ActiveTable => Tables.FirstOrDefault(table => table.Id == activeTable);
     private string guestName = "", query = "", editName = "", editCapacity = "8";
     private string? guestError, dialogError, notice;
@@ -83,6 +91,8 @@ public partial class Planner
     private void Apply(SeatingPlan updated)
     {
         plan = updated;
+        duplicateNames = Guests.GroupBy(guest => guest.NameKey)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
         Seats = Guests.Where(guest => guest.TableId is not null && guest.Seat is not null)
             .ToDictionary(guest => (guest.TableId!.Value, guest.Seat!.Value));
         if (!Guests.Any(guest => guest.Id == selectedGuest)) selectedGuest = null;
@@ -126,6 +136,28 @@ public partial class Planner
 
     private string TableName(int id) => Tables.Any(table => table.Id == id && table.IsBuffet) ? "Buffet" : $"Bord {id}";
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private string GuestLabel(Guest guest)
+        => duplicateNames.Contains(guest.NameKey) ? $"{guest.Name} (gæst {guest.Id})" : guest.Name;
+
+    private string GuestLabelOnPlan(Guest guest)
+    {
+        var name = new StringInfo(guest.Name);
+        var shortName = name.LengthInTextElements > 22 ? $"{name.SubstringByTextElements(0, 21)}…" : guest.Name;
+        return duplicateNames.Contains(guest.NameKey) ? $"{shortName} · {guest.Id}" : shortName;
+    }
+
+    private static int SeatLabelOffset(WeddingTable table, int seat, ChairPosition chair)
+    {
+        var radians = table.Rotation * Math.PI / 180;
+        var vertical = chair.X * Math.Sin(radians) + chair.Y * Math.Cos(radians);
+        var y = table.Y + vertical * Room.TableScale;
+        var distance = 19 + (seat % 2) * 15;
+        if (vertical < 0 && y > (distance + 10) * Room.TableScale ||
+            y > Room.Height - (distance + 8) * Room.TableScale)
+            return -distance;
+        return distance + 2;
+    }
+
     private static string GuestColor(GuestGender gender) => gender switch
     {
         GuestGender.Man => "color-2", GuestGender.Woman => "color-woman", _ => "color-0"
@@ -176,6 +208,7 @@ public partial class Planner
     {
         editName = guest.Name;
         editGender = guest.Gender;
+        editRole = guest.Role;
         Open(new("guest", "Rediger gæst", "Gem gæst", guest.Id));
     }
 
@@ -191,7 +224,7 @@ public partial class Planner
     }
 
     private void ConfirmReset() => Open(new("reset", "Nulstil bordplanen?", "Slet hele bordplanen", Description:
-        "Alle borde, gæster og placeringer slettes permanent.", Destructive: true));
+        "Alle borde, gæster og placeringer slettes permanent. Dansegulvet får sin oprindelige størrelse og placering.", Destructive: true));
 
     private void OpenSwap()
     {
@@ -232,7 +265,7 @@ public partial class Planner
                 }
                 change = () => Store.SaveTable(current.Id, editShape, capacity);
                 break;
-            case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender); break;
+            case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender, editRole); break;
             case "delete-table": change = () => Store.DeleteTable(current.Id!.Value); break;
             case "delete-guest": change = () => Store.DeleteGuest(current.Id!.Value); break;
             case "reset": change = Store.Reset; break;
@@ -304,6 +337,13 @@ public partial class Planner
     public Task EndRotation(int id, double angle) => DragChange(() => Store.Rotate(id, angle));
 
     [JSInvokable]
+    public Task EndDanceDrag(double x, double y, double width, double height)
+        => DragChange(() => Store.SaveDanceFloor(x, y, width, height));
+
+    [JSInvokable]
+    public Task ReturnChair(int id, int seat) => DragChange(() => Store.ReturnChair(id, seat));
+
+    [JSInvokable]
     public Task EndChairDrag(int id, int seat, double x, double y) => DragChange(() => Store.MoveChair(id, seat, x, y));
 
     [JSInvokable]
@@ -352,7 +392,12 @@ public partial class Planner
     }
 
     private Task SeatKey(KeyboardEventArgs args, int table, int seat, Guest? guest)
-        => args.Key is "Enter" or " " ? ClickSeat(table, seat, guest) : Task.CompletedTask;
+        => args.Key switch
+        {
+            "Enter" or " " => ClickSeat(table, seat, guest),
+            "Home" => ReturnChair(table, seat),
+            _ => Task.CompletedTask
+        };
 
     private async Task TableKey(KeyboardEventArgs args, WeddingTable table)
     {
