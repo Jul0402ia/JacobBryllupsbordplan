@@ -281,9 +281,7 @@ a.button { text-decoration: none; }
 .seat .seat-name text { font-size: 15px; font-weight: 800; fill: #2f1e46; stroke: #fbf8ff; stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
 .room-entrance { pointer-events: none; }
 .room-entrance text { fill: #315d50; font-size: 15px; font-weight: 800; }
-.entrance-threshold { stroke: #e0f0e9; stroke-width: 7; }
 .door-swing { fill: none; stroke: #789d8d; stroke-width: 1.4; stroke-dasharray: 4 3; }
-.door-leaves { fill: none; stroke: #3b705f; stroke-width: 4; stroke-linecap: round; }
 .handle-n, .handle-s { cursor: ns-resize; }
 .handle-v, .handle-ø { cursor: ew-resize; }
 .handle-nv, .handle-sø { cursor: nwse-resize; }
@@ -319,10 +317,6 @@ a.button { text-decoration: none; }
 :root { background: #f7f4ef; --line: #e9e1d7; }
 .floor-scroll { border-color: #bfa382; background: #e7d6bf; }
 .floor { background: #ebcba4; box-shadow: inset 0 0 0 1px #926b49; }
-.plank-grooves { fill: none; stroke: #8d5f3b; stroke-width: 1.1; opacity: .46; }
-.plank-grain, .plank-grain-light { fill: none; stroke-width: .8; }
-.plank-grain { stroke: #925f3c; opacity: .19; }
-.plank-grain-light { stroke: #fff3da; opacity: .48; }
 .corner { stroke: #895e44; opacity: .66; }
 .seating-empty {
     padding: 18px 22px;
@@ -373,3 +367,36 @@ a.button { text-decoration: none; }
 .seat.drop-highlight .chair-disc { stroke: #248054; stroke-width: 3; fill: #d9f4de; }
 .seat.drop-refused .chair-disc { stroke: #b33a53; stroke-width: 3; }
 .service-choices { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
+
+.oak-seam { fill: none; stroke: #876249; stroke-width: .66; opacity: .48; }
+.oak-grain, .oak-grain-light { fill: none; stroke-width: .52; }
+.oak-grain { stroke: #996a4b; opacity: .23; }
+.oak-grain-light { stroke: #fff1d2; opacity: .47; }
+.oak-knot { fill: none; stroke: #8c644c; stroke-width: .7; opacity: .3; }
+.entrance-stone { fill: #b7ac97; stroke: #7d7568; stroke-width: 1; }
+.door-jamb { fill: #68462e; stroke: #4a3123; stroke-width: .8; }
+.door-leaf { fill: #a67147; stroke: #624232; stroke-width: .9; }
+.door-panel { fill: #c49363; stroke: #845637; stroke-width: .75; }
+.door-knob { fill: #e7c882; stroke: #78572f; stroke-width: .6; }
+.door-swing { stroke: #856d54; opacity: .55; }
+.room-entrance text { fill: #503c2f; paint-order: stroke; stroke: #edd2ad; stroke-width: 2; }
+.crescent-counter, .bar-rail, .bar-inner-edge { vector-effect: non-scaling-stroke; }
+.bar-rail, .bar-inner-edge { fill: none; stroke: #ba9871; stroke-width: 1.2; pointer-events: none; }
+.bar-inner-edge { stroke: #819689; stroke-width: .85; }
+.buffet-tray .salad-bed { fill: #6a8050; stroke: #48613a; stroke-width: .55; }
+.buffet-tray .salad-leaves { stroke: #b4c37a; stroke-width: 1.25; stroke-linecap: round; }
+.salad-tomato { fill: #cd6450; }
+.buffet-tray .bread-rolls { fill: #c99353; stroke: #825932; stroke-width: .65; }
+.buffet-tray .bread-scores { stroke: #f3cf95; stroke-width: .7; }
+.bartender-choice { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; margin: -2px 0 9px; }
+.bartender-choice input { accent-color: var(--purple); }
+.edit-bartender { margin-bottom: 14px; }
+.bartender-station { cursor: pointer; touch-action: none; }
+.bartender-station.occupied { cursor: grab; }
+.bartender-disc { fill: #fffcf0; stroke: #5e7268; stroke-width: 1.2; stroke-dasharray: 2.8 2; }
+.bartender-station.occupied .bartender-disc { fill: var(--avatar-bg); stroke: var(--avatar-ink); stroke-dasharray: none; }
+.bartender-person { fill: none; stroke: #566a5f; stroke-width: 1.45; pointer-events: none; }
+.bartender-station.occupied .bartender-person { stroke: var(--avatar-ink); }
+.bartender-station.drop-highlight .bartender-disc { fill: #d9f4de; stroke: #248054; stroke-width: 2; }
+.bartender-station.drop-refused .bartender-disc { fill: #fbe0de; stroke: #b33a53; stroke-width: 2; }
+.bartender-label { pointer-events: none; font-size: 10px; font-weight: 800; fill: #32271e; stroke: #f5e1c4; stroke-width: 2.6; paint-order: stroke; }

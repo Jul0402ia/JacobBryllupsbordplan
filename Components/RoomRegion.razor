@@ -8,7 +8,16 @@
     <g class="region-body" data-region-handle="move" role="button" tabindex="0" aria-label="@($"Flyt {Label}")"
        @onclick="OnSelect" @onclick:stopPropagation="true" @onkeydown="SelectWithKeyboard">
         <title>@Label</title>
-        @if (TableShape == Shape.Round)
+        @if (IsBar)
+        {
+            <g data-bar-profile="true" transform="@($"scale({N(Geometry.Width / 100)} {N(Geometry.Height / 100)})")">
+                <path class="region-surface crescent-counter"
+                      d="M-50 47C-50-78 50-78 50 47H29C29-38-29-38-29 47Z" />
+                <path class="bar-rail" d="M-45 44C-45-70 45-70 45 44" />
+                <path class="bar-inner-edge" d="M-29 45C-29-38 29-38 29 45" />
+            </g>
+        }
+        else if (TableShape == Shape.Round)
         {
             <ellipse class="region-surface" rx="@N(Geometry.Width / 2)" ry="@N(Geometry.Height / 2)" />
         }
@@ -20,13 +29,13 @@
         {
             @if (IsBar)
             {
-                <g class="region-decoration bar-tools" data-decor-x="-.30" data-decor-y="-.12" transform="@DecorTransform(-.30, -.12)">
+                <g class="region-decoration bar-tools" data-decor-x="-.37" data-decor-y=".13" transform="@DecorTransform(-.37, .13)">
                     <rect class="bar-mat" x="-14" y="-10" width="32" height="23" rx="3" />
                     <path class="bottle bottle-amber" d="M-10-11h4v5l2 3v12h-8V-3l2-3Z" />
                     <path class="bottle bottle-green" d="M0-14h4v6l2 4V9h-8V-4l2-4Z" />
                     <path class="glass" d="M9-4h8l-1 6h-6Zm4 6v5m-3 0h6" />
                 </g>
-                <g class="region-decoration bar-service" data-decor-x=".28" data-decor-y=".24" transform="@DecorTransform(.28, .24)">
+                <g class="region-decoration bar-service" data-decor-x=".37" data-decor-y=".20" transform="@DecorTransform(.37, .20)">
                     <path class="glass" d="M-9-5h7l-3.5 4zm3.5 4v5m-3 0h6M2-5h7L5.5-1zm3.5 4v5m-3 0h6" />
                 </g>
             }
@@ -34,11 +43,15 @@
             {
                 <g class="region-decoration buffet-tray" data-decor-x="-.29" data-decor-y="-.23" transform="@DecorTransform(-.29, -.23)">
                     <rect x="-12" y="-6" width="24" height="12" rx="4" />
-                    <path d="M-8 1h16m-13-3h10" />
+                    <rect class="salad-bed" x="-9.5" y="-3.6" width="19" height="7.2" rx="3" />
+                    <path class="salad-leaves" d="M-6 2l-1.6-2 2-1.2m3 2.8-1-2 2.2-1M2 1.7L1-1l2.4-.2m3 2.5L5-1.4l2.4.4" />
+                    <circle class="salad-tomato" cx="-5.5" cy=".2" r="1" />
+                    <circle class="salad-tomato" cx="4.3" cy=".8" r="1" />
                 </g>
                 <g class="region-decoration buffet-tray" data-decor-x=".29" data-decor-y=".23" transform="@DecorTransform(.29, .23)">
                     <rect x="-12" y="-6" width="24" height="12" rx="4" />
-                    <path d="M-8 1h16m-13-3h10" />
+                    <path class="bread-rolls" d="M-10 2q-1-5 3-5 3 0 3 4v1zm7 0q-1-5 3-5 3 0 3 4v1zm7 0q-1-5 3-5 3 0 3 4v1Z" />
+                    <path class="bread-scores" d="M-8-1l1 1m6-1 1 1m6-1 1 1" />
                 </g>
             }
             else
@@ -56,7 +69,7 @@
             }
         }
     </g>
-    <g class="region-label" transform="@($"rotate({N(-Geometry.Rotation)})")">
+    <g class="region-label" data-label-offset="@(IsBar ? "-.32" : "0")" transform="@($"translate(0 {N(IsBar ? Geometry.Height * -.32 : 0)}) rotate({N(-Geometry.Rotation)})")">
         <text text-anchor="middle" dominant-baseline="central" y="@(Subtitle is null ? 0 : -5)">@ShortLabel</text>
         @if (Subtitle is not null)
         {
@@ -69,9 +82,12 @@
         @foreach (var (direction, hx, hy, description) in Handles)
         {
             var factor = TableShape == Shape.Round && hx != 0 && hy != 0 ? Math.Sqrt(0.5) : 1;
+            var markX = IsBar && hy < 0 && hx != 0 ? hx * .34 : hx * factor / 2;
+            var markY = IsBar ? hy switch { -1 when hx != 0 => -.26, -1 => -.47, 1 => .46, _ => 0 }
+                : hy * factor / 2;
             <g @key="direction" class="@($"resize-handle handle-{direction}")"
-               data-region-handle="@direction" data-hx="@hx" data-hy="@hy" data-handle-factor="@N(factor)"
-               transform="@($"translate({N(Geometry.Width * hx * factor / 2)} {N(Geometry.Height * hy * factor / 2)})")"
+               data-region-handle="@direction" data-hx="@hx" data-hy="@hy" data-mark-x="@N(markX)" data-mark-y="@N(markY)"
+               transform="@($"translate({N(Geometry.Width * markX)} {N(Geometry.Height * markY)})")"
                tabindex="0" role="button" aria-label="@($"Tilpas {Label} fra {description}")">
                 <circle class="resize-hit" r="7.5" />
                 @if (hx != 0 && hy != 0)

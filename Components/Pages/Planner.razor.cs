@@ -18,6 +18,7 @@ public partial class Planner
     private int zoom = 100;
     private int? selectedGuest, activeTable, copyTable;
     private GuestGender newGender, editGender;
+    private bool newBartender, editBartender;
     private WeddingRole editRole;
     private HashSet<string> duplicateNames = [];
     private bool showGuestNames = true;
@@ -35,13 +36,14 @@ public partial class Planner
     private List<WeddingTable> Tables => plan.Tables;
     private List<Guest> Guests => plan.Guests;
     private int Capacity => Tables.Sum(table => table.Capacity);
-    private int Placed => Seats.Count;
+    private int BartendersPlaced => Guests.Count(guest => guest.BarId is not null);
+    private int Placed => Seats.Count + BartendersPlaced;
     private int Unplaced => Guests.Count - Placed;
     private bool IsComplete => Guests.Count > 0 && Unplaced == 0;
     private IEnumerable<Guest> PlacedGuests => Guests.Where(guest => guest.TableId is not null).OrderBy(guest => guest.Name, StringComparer.Create(Danish, true));
     private string SaveStatus => loadFailed ? "Ikke indlæst" : !ready ? "Indlæser…" : busy ? "Gemmer…" : saveFailed ? "Ændring ikke gemt" : "Gemt automatisk";
-    private string PlanStatus => Capacity < Guests.Count
-        ? $"Mangler {Guests.Count - Capacity} stole · {Unplaced} ikke placeret"
+    private string PlanStatus => Capacity < Guests.Count - BartendersPlaced
+        ? $"Mangler {Guests.Count - BartendersPlaced - Capacity} stole · {Unplaced} ikke placeret"
         : IsComplete ? "Bordplanen er færdig" : Guests.Count == 0 ? "Ingen gæster tilføjet" : $"{Unplaced} gæster uden plads";
 
     protected override Task OnInitializedAsync() => Load();
@@ -129,9 +131,9 @@ public partial class Planner
     {
         var filtered = Guests.Where(guest => Danish.CompareInfo.IndexOf(guest.Name, query.Trim(), CompareOptions.IgnoreCase) >= 0)
             .OrderBy(guest => guest.Name, StringComparer.Create(Danish, true)).ToList();
-        yield return new("Ikke placeret", false, filtered.Where(guest => guest.TableId is null).ToList());
-        if (Guests.Any(guest => guest.TableId is not null))
-            yield return new("Placeret", true, filtered.Where(guest => guest.TableId is not null).ToList());
+        yield return new("Ikke placeret", false, filtered.Where(guest => !guest.HasPlacement).ToList());
+        if (Guests.Any(guest => guest.HasPlacement))
+            yield return new("Placeret", true, filtered.Where(guest => guest.HasPlacement).ToList());
     }
 
     private string TableName(int id)
@@ -139,7 +141,12 @@ public partial class Planner
         var table = Tables.FirstOrDefault(table => table.Id == id);
         return !string.IsNullOrWhiteSpace(table?.Name) ? table.Name : table?.IsServiceTable == true ? (table.IsBar ? "Bar" : "Buffet") : $"Bord {id}";
     }
-    private static double ChairFacing((double X, double Y) ratio) => Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
+    private static double ChairFacing(Shape shape, (double X, double Y) ratio)
+    {
+        if (shape == Shape.Round) return Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
+        if (Math.Abs(ratio.X) > .5) return ratio.X > 0 ? 90 : -90;
+        return ratio.Y > 0 ? 180 : 0;
+    }
 
     private static string Ratio(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
@@ -178,10 +185,11 @@ public partial class Planner
     private async Task AddGuest()
     {
         guestError = null;
-        if (await Commit(() => Store.SaveGuest(null, guestName, newGender), message => guestError = message))
+        if (await Commit(() => Store.SaveGuest(null, guestName, newGender, isBartender: newBartender), message => guestError = message))
         {
             guestName = "";
             newGender = GuestGender.Unspecified;
+            newBartender = false;
         }
     }
 
@@ -223,18 +231,19 @@ public partial class Planner
         editName = guest.Name;
         editGender = guest.Gender;
         editRole = guest.Role;
+        editBartender = guest.IsBartender;
         Open(new("guest", "Rediger gæst", "Gem gæst", guest.Id));
     }
 
     private void ConfirmGuestDelete(Guest guest) => Open(new("delete-guest", $"Slet {guest.Name}?", "Slet gæst", guest.Id,
-        guest.TableId is null ? "Gæsten fjernes permanent fra gæstelisten." : "Gæsten fjernes permanent fra gæstelisten, og stolen bliver ledig.", true));
+        guest.HasPlacement ? "Gæsten fjernes permanent fra gæstelisten, og pladsen bliver ledig." : "Gæsten fjernes permanent fra gæstelisten.", true));
 
     private void ConfirmTableDelete(WeddingTable table)
     {
-        var count = Guests.Count(guest => guest.TableId == table.Id);
+        var count = Guests.Count(guest => guest.TableId == table.Id || guest.BarId == table.Id);
         Open(new("delete-table", $"Slet {TableName(table.Id)}?", "Slet bord", table.Id,
-            count == 0 ? "Bordet og dets stole fjernes fra lokalet."
-                : $"Bordet og dets stole fjernes. {count} gæster bliver markeret som ikke placeret og bliver på gæstelisten.", true));
+            count == 0 ? "Bordet fjernes fra lokalet."
+                : $"Bordet fjernes. {count} gæster bliver markeret som ikke placeret og bliver på gæstelisten.", true));
     }
 
     private void ConfirmReset() => Open(new("reset", "Nulstil bordplanen?", "Slet hele bordplanen", Description:
@@ -279,7 +288,7 @@ public partial class Planner
                 }
                 change = () => Store.SaveTable(current.Id, editName, editShape, capacity);
                 break;
-            case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender, editRole); break;
+            case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender, editRole, editBartender); break;
             case "delete-table": change = () => Store.DeleteTable(current.Id!.Value); break;
             case "delete-guest": change = () => Store.DeleteGuest(current.Id!.Value); break;
             case "reset": change = Store.Reset; break;
@@ -400,6 +409,24 @@ public partial class Planner
             selectedGuest = null;
     }
 
+    private async Task ClickBar(int barId, Guest? guest)
+    {
+        if (copyTable is not null) return;
+        if (selectedGuest is int id && id != guest?.Id)
+            await PlaceBartender(id, barId);
+        else if (guest is not null)
+            SelectGuest(guest.Id);
+    }
+
+    private Task BarKey(KeyboardEventArgs args, int barId, Guest? guest)
+        => args.Key is "Enter" or " " ? ClickBar(barId, guest) : Task.CompletedTask;
+
+    private async Task PlaceBartender(int guestId, int barId)
+    {
+        if (await Commit(() => Store.PlaceBartender(guestId, barId), ErrorNotice))
+            selectedGuest = null;
+    }
+
     private Task Unseat(int guestId) => PlaceGuest(guestId, null, null);
 
     [JSInvokable]
@@ -414,11 +441,16 @@ public partial class Planner
                 StateHasChanged();
                 await change;
                 break;
+            case "bar" when table is int barId:
+                var barChange = PlaceBartender(id, barId);
+                StateHasChanged();
+                await barChange;
+                break;
             case "trash" when Guests.FirstOrDefault(guest => guest.Id == id) is Guest guest:
                 ConfirmGuestDelete(guest);
                 break;
             default:
-                ErrorNotice("Slip gæsten på en ledig stol eller i området »Ikke placeret«.");
+                ErrorNotice("Slip gæsten på en ledig stol, en bartenderplads eller i området »Ikke placeret«.");
                 break;
         }
         StateHasChanged();
