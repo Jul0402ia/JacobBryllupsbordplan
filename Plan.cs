@@ -22,6 +22,10 @@ public sealed class WeddingTable
     public double X { get; set; }
     public double Y { get; set; }
     public double Rotation { get; set; }
+    public const double DefaultBuffetWidth = 112.84;
+    public const double DefaultBuffetHeight = 59.52;
+    public double BuffetWidth { get; set; } = DefaultBuffetWidth;
+    public double BuffetHeight { get; set; } = DefaultBuffetHeight;
     public bool UseCurrentChairLayout { get; set; }
     [NotMapped]
     public bool IsBuffet => Capacity == 0;
@@ -101,6 +105,12 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 """);
             if (!await HasColumn(db, "Tables", "UseCurrentChairLayout"))
                 await UpgradeTables(db);
+            if (!await HasColumn(db, "DanceFloors", "Rotation"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "DanceFloors" ADD COLUMN "Rotation" REAL NOT NULL DEFAULT 0""");
+            if (!await HasColumn(db, "Tables", "BuffetWidth"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "BuffetWidth" REAL NOT NULL DEFAULT 112.84""");
+            if (!await HasColumn(db, "Tables", "BuffetHeight"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Tables" ADD COLUMN "BuffetHeight" REAL NOT NULL DEFAULT 59.52""");
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
@@ -199,8 +209,6 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         if (table.Shape != shape || table.Capacity != capacity) table.UseCurrentChairLayout = true;
         table.Shape = shape;
         table.Capacity = capacity;
-        if (table.CustomChairs.Any(entry => !Room.ValidChair(table, entry.Key, entry.Value)))
-            throw new PlanException("Flyt de tilpassede stole, eller nulstil stolene, før du ændrer bordform eller stoleantal.");
         Room.Clamp(table);
     });
 
@@ -245,18 +253,24 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     public Task<SeatingPlan> MoveChair(int id, int seat, double x, double y) => Change(async db =>
     {
         var table = await FindTable(db, id);
-        var position = new ChairPosition(x, y);
-        if (seat < 1 || seat > table.Capacity || !Room.ValidChair(table, seat, position))
-            throw new PlanException("Sæt stolen tæt på bordet med plads til de andre stole.");
+        if (seat < 1 || seat > table.Capacity || !double.IsFinite(x) || !double.IsFinite(y))
+            throw new PlanException("Vælg en gyldig placering til stolen.");
         var home = Room.StartingChair(table, seat);
         if (Math.Abs(x - home.X) < 0.01 && Math.Abs(y - home.Y) < 0.01)
+        {
             table.CustomChairs.Remove(seat);
+            Room.Clamp(table);
+        }
         else
-            table.CustomChairs[seat] = position;
-        var bounds = Room.Bounds(table);
-        if (table.X < bounds.X || table.X > Room.Width - bounds.X ||
-            table.Y < bounds.Y || table.Y > Room.Height - bounds.Y)
-            throw new PlanException("Stolen skal holdes inden for lokalet.");
+        {
+            var position = Room.ToRoom(table, x, y);
+            const double margin = Room.ChairRadius * Room.TableScale;
+            var clamped = new ChairPosition(Math.Clamp(position.X, margin, Room.Width - margin),
+                Math.Clamp(position.Y, margin, Room.Height - margin), FixedInRoom: true);
+            // Nearby chairs travel with the table. Dropping farther away anchors the chair in the room.
+            table.CustomChairs[seat] = Math.Sqrt(x * x + y * y) <= 165 && position.X == clamped.X && position.Y == clamped.Y
+                ? new ChairPosition(x, y) : clamped;
+        }
         table.SaveChairs();
     });
 
@@ -264,27 +278,38 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         var table = await FindTable(db, id);
         if (seat < 1 || seat > table.Capacity) throw new PlanException("Stolen findes ikke længere.");
-        if (!Room.ValidChair(table, seat, Room.StartingChair(table, seat)))
-            throw new PlanException("Flyt stolen, der spærrer for startpladsen.");
         table.CustomChairs.Remove(seat);
         table.SaveChairs();
         Room.Clamp(table);
     });
 
-    public Task<SeatingPlan> SaveDanceFloor(double x, double y, double width, double height) => Change(async db =>
+    public Task<SeatingPlan> SaveRegion(int? tableId, RoomRectangle position) => Change(async db =>
     {
-        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height))
-            throw new PlanException("Vælg en gyldig placering til dansegulvet.");
+        if (tableId is int id)
+        {
+            var table = await FindTable(db, id);
+            if (!table.IsBuffet) throw new PlanException("Kun buffetborde kan ændre størrelse.");
+            var rectangle = position.Fit(55, 30);
+            table.X = rectangle.X;
+            table.Y = rectangle.Y;
+            table.Rotation = rectangle.Rotation;
+            table.BuffetWidth = rectangle.Width;
+            table.BuffetHeight = rectangle.Height;
+            return;
+        }
+
         var floor = await db.DanceFloors.SingleOrDefaultAsync();
         if (floor is null)
         {
             floor = new DanceFloor();
             db.DanceFloors.Add(floor);
         }
-        floor.Width = Math.Clamp(width, DanceFloor.MinimumWidth, Room.Width);
-        floor.Height = Math.Clamp(height, DanceFloor.MinimumHeight, Room.Height);
-        floor.X = Math.Clamp(x, 0, Room.Width - floor.Width);
-        floor.Y = Math.Clamp(y, 0, Room.Height - floor.Height);
+        var fit = position.Fit(DanceFloor.MinimumWidth, DanceFloor.MinimumHeight);
+        floor.X = fit.X - fit.Width / 2;
+        floor.Y = fit.Y - fit.Height / 2;
+        floor.Width = fit.Width;
+        floor.Height = fit.Height;
+        floor.Rotation = fit.Rotation;
     });
 
     public Task<SeatingPlan> ResetChairs(int id) => Change(async db =>
@@ -305,8 +330,11 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         {
             Name = source.IsBuffet ? "Buffet" : "", NameKey = Guid.NewGuid().ToString("N"),
             Shape = source.Shape, Capacity = source.Capacity, UseCurrentChairLayout = source.UseCurrentChairLayout,
-            Rotation = source.Rotation, ChairPositions = source.ChairPositions, X = x, Y = y
+            Rotation = source.Rotation, BuffetWidth = source.BuffetWidth, BuffetHeight = source.BuffetHeight, X = x, Y = y
         };
+        foreach (var (seat, chair) in source.CustomChairs)
+            if (!chair.FixedInRoom) copy.CustomChairs[seat] = chair;
+        copy.SaveChairs();
         Room.Clamp(copy);
         db.Tables.Add(copy);
     });

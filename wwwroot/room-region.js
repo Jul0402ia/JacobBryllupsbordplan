@@ -1,0 +1,106 @@
+const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
+
+export function snappedAngle(angle, latched) {
+    const stop = Math.round(angle / 90) * 90;
+    const snapped = Math.abs(angle - stop) <= (latched ? 8 : 4);
+    return { angle: snapped ? stop : angle, snapped };
+}
+
+export function rotatePoint(x, y, angle) {
+    const radians = angle * Math.PI / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
+export function regionDrag(handle, room) {
+    const region = handle.closest('[data-region]');
+    return {
+        region, room, direction: handle.dataset.regionHandle,
+        hx: Number(handle.dataset.hx), hy: Number(handle.dataset.hy),
+        original: {
+            x: Number(region.dataset.x), y: Number(region.dataset.y),
+            width: Number(region.dataset.width), height: Number(region.dataset.height),
+            angle: Number(region.dataset.angle)
+        }
+    };
+}
+
+function extents(width, height, angle) {
+    const { x, y } = rotatePoint(1, 0, angle);
+    return {
+        bx: (width * Math.abs(x) + height * Math.abs(y)) / 2,
+        by: (width * Math.abs(y) + height * Math.abs(x)) / 2
+    };
+}
+
+function fit(geometry, room) {
+    const bounds = room.viewBox.baseVal;
+    const { bx, by } = extents(geometry.width, geometry.height, geometry.angle);
+    const scale = Math.min(1, bounds.width / (2 * bx), bounds.height / (2 * by));
+    return {
+        ...geometry, width: geometry.width * scale, height: geometry.height * scale,
+        x: clamp(geometry.x, bx * scale, bounds.width - bx * scale),
+        y: clamp(geometry.y, by * scale, bounds.height - by * scale)
+    };
+}
+
+export function turnRegion(drag, angle) {
+    return fit({ ...drag.original, angle }, drag.room);
+}
+
+export function measureRegion(drag, dx, dy) {
+    const { original, room, region, direction, hx, hy } = drag;
+    const { x, y, width, height, angle } = original;
+    if (direction === 'move') return fit({ ...original, x: x + dx, y: y + dy }, room);
+
+    const motion = rotatePoint(dx, dy, -angle);
+    const minWidth = Number(region.dataset.minWidth);
+    const minHeight = Number(region.dataset.minHeight);
+    let nextWidth = Math.max(minWidth, width + hx * motion.x);
+    let nextHeight = Math.max(minHeight, height + hy * motion.y);
+    if (hx && hy) {
+        const scale = Math.max(minWidth / width, minHeight / height,
+            1 + (hx * motion.x * width + hy * motion.y * height) / (width ** 2 + height ** 2));
+        nextWidth = width * scale;
+        nextHeight = height * scale;
+    }
+
+    function at(fraction) {
+        const dw = (nextWidth - width) * fraction;
+        const dh = (nextHeight - height) * fraction;
+        const offset = rotatePoint(hx * dw / 2, hy * dh / 2, angle);
+        return { x: x + offset.x, y: y + offset.y, width: width + dw, height: height + dh, angle };
+    }
+    function inside(candidate) {
+        const { bx, by } = extents(candidate.width, candidate.height, angle);
+        const bounds = room.viewBox.baseVal;
+        const tolerance = 0.001;
+        return candidate.x - bx >= -tolerance && candidate.y - by >= -tolerance &&
+            candidate.x + bx <= bounds.width + tolerance && candidate.y + by <= bounds.height + tolerance;
+    }
+    if (inside(at(1))) return at(1);
+
+    // Keep the opposite edge or corner fixed when meeting a wall.
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 28; step++) {
+        const mid = (low + high) / 2;
+        if (inside(at(mid))) low = mid;
+        else high = mid;
+    }
+    return at(low);
+}
+
+export function drawRegion(region, { x, y, width, height, angle }) {
+    region.setAttribute('transform', `translate(${x} ${y}) rotate(${angle})`);
+    const surface = region.querySelector('.region-surface');
+    surface.setAttribute('x', -width / 2);
+    surface.setAttribute('y', -height / 2);
+    surface.setAttribute('width', width);
+    surface.setAttribute('height', height);
+    region.querySelector('.region-label').setAttribute('transform', `rotate(${-angle})`);
+    region.querySelector('[data-region-handle="rotate"]')?.setAttribute('transform', `translate(${width / 4} 0)`);
+    for (const handle of region.querySelectorAll('[data-hx]'))
+        handle.setAttribute('transform', `translate(${width * Number(handle.dataset.hx) / 2} ${height * Number(handle.dataset.hy) / 2})`);
+}

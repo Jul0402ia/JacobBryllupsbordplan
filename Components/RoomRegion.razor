@@ -1,0 +1,50 @@
+<g class="room-region @(TableId is null ? "dance-floor" : "buffet-region") @(Selected ? "region-selected" : "")"
+   data-region="true" data-table="@TableId" data-x="@N(Geometry.X)" data-y="@N(Geometry.Y)"
+   data-width="@N(Geometry.Width)" data-height="@N(Geometry.Height)" data-angle="@N(Geometry.Rotation)"
+   data-min-width="@(TableId is null ? DanceFloor.MinimumWidth : 55)" data-min-height="@(TableId is null ? DanceFloor.MinimumHeight : 30)"
+   transform="@($"translate({N(Geometry.X)} {N(Geometry.Y)}) rotate({N(Geometry.Rotation)})")">
+    <rect class="region-surface" x="@N(-Geometry.Width / 2)" y="@N(-Geometry.Height / 2)" width="@N(Geometry.Width)" height="@N(Geometry.Height)" rx="8"
+          data-region-handle="move" role="button" tabindex="0" aria-label="@($"Flyt {Label.ToLowerInvariant()}")"
+          @onclick="OnSelect" @onclick:stopPropagation="true" @onkeydown="SelectWithKeyboard" />
+    <text class="region-label" text-anchor="middle" dominant-baseline="central"
+          transform="@($"rotate({N(-Geometry.Rotation)})")">@Label</text>
+    @if (ShowHandles)
+    {
+        @foreach (var (direction, hx, hy, description) in Handles)
+        {
+            <rect @key="direction" class="@($"dance-handle handle-{direction}")" x="-7" y="-7" width="14" height="14" rx="3"
+                  data-region-handle="@direction" data-hx="@hx" data-hy="@hy"
+                  transform="@($"translate({N(Geometry.Width * hx / 2)} {N(Geometry.Height * hy / 2)})")"
+                  tabindex="0" role="button" aria-label="@($"Tilpas {Label.ToLowerInvariant()} fra {description}")" />
+        }
+        <g class="rotation-handle" data-region-handle="rotate" tabindex="0" role="button"
+           aria-label="@($"Drej {Label.ToLowerInvariant()}. Hold og drej, eller brug venstre og højre piletast.")"
+           transform="@($"translate({N(Geometry.Width / 4)} 0)")">
+            <title>@($"Hold og drej {Label.ToLowerInvariant()} · {N(Geometry.Rotation)}°")</title>
+            <circle r="8" />
+            <path d="M-5 0a5 5 0 1 1 3 4.6M-5-5v5h5" transform="scale(.7)" />
+        </g>
+    }
+</g>
+
+@code {
+    private static readonly (string Direction, int X, int Y, string Description)[] Handles =
+    [
+        ("nv", -1, -1, "øverste venstre hjørne"), ("n", 0, -1, "øverste side"),
+        ("nø", 1, -1, "øverste højre hjørne"), ("ø", 1, 0, "højre side"),
+        ("sø", 1, 1, "nederste højre hjørne"), ("s", 0, 1, "nederste side"),
+        ("sv", -1, 1, "nederste venstre hjørne"), ("v", -1, 0, "venstre side")
+    ];
+
+    [Parameter] public RoomRectangle Geometry { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public int? TableId { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool ShowHandles { get; set; } = true;
+    [Parameter] public EventCallback OnSelect { get; set; }
+
+    private Task SelectWithKeyboard(KeyboardEventArgs args) =>
+        args.Key is "Enter" or " " ? OnSelect.InvokeAsync() : Task.CompletedTask;
+
+    private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}

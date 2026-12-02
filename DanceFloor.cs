@@ -9,5 +9,29 @@ public sealed class DanceFloor
     public double X { get; set; } = 400;
     public double Y { get; set; } = 125;
     public double Width { get; set; } = 200;
+    public double Rotation { get; set; }
     public double Height { get; set; } = 110;
+}
+
+
+public readonly record struct RoomRectangle(double X, double Y, double Width, double Height, double Rotation)
+{
+    public RoomRectangle Fit(double minWidth, double minHeight)
+    {
+        if (!double.IsFinite(X) || !double.IsFinite(Y) || !double.IsFinite(Width) ||
+            !double.IsFinite(Height) || !double.IsFinite(Rotation))
+            throw new PlanException("Vælg en gyldig størrelse, vinkel og placering.");
+
+        var rotation = ((Rotation % 360) + 360) % 360;
+        var width = Math.Clamp(Width, minWidth, Room.Width);
+        var height = Math.Clamp(Height, minHeight, Room.Height);
+        var (bx, by) = Room.RectangleBounds(width, height, rotation);
+        var scale = Math.Min(1, Math.Min(Room.Width / (2 * bx), Room.Height / (2 * by)));
+        width *= scale;
+        height *= scale;
+        bx *= scale;
+        by *= scale;
+        return new RoomRectangle(Math.Clamp(X, bx, Math.Max(bx, Room.Width - bx)),
+            Math.Clamp(Y, by, Math.Max(by, Room.Height - by)), width, height, rotation);
+    }
 }
