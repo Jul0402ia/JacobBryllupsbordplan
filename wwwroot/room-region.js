@@ -13,19 +13,27 @@ export function rotatePoint(x, y, angle) {
     return { x: x * cos - y * sin, y: x * sin + y * cos };
 }
 
-export function regionDrag(handle, room) {
+export function regionDrag(handle, room, point) {
     const region = handle.closest('[data-region]');
+    const original = {
+        x: Number(region.dataset.x), y: Number(region.dataset.y),
+        width: Number(region.dataset.width), height: Number(region.dataset.height),
+        angle: Number(region.dataset.angle)
+    };
+    let hx = Number(handle.dataset.hx);
+    let hy = Number(handle.dataset.hy);
+    const direction = handle.dataset.regionHandle;
+    if (direction === 'edge') {
+        const offset = rotatePoint(point.x - original.x, point.y - original.y, -original.angle);
+        const horizontal = Math.abs(offset.x / original.width) > Math.abs(offset.y / original.height);
+        hx = horizontal ? Math.sign(offset.x) : 0;
+        hy = horizontal ? 0 : Math.sign(offset.y);
+    }
     return {
         region, room, widthFactor: Number(region.dataset.widthFactor),
         heightFactor: Number(region.dataset.heightFactor), margin: Number(region.dataset.margin),
-        direction: handle.dataset.regionHandle,
-        startWidth: Number(region.dataset.startWidth), startHeight: Number(region.dataset.startHeight),
-        hx: Number(handle.dataset.hx), hy: Number(handle.dataset.hy),
-        original: {
-            x: Number(region.dataset.x), y: Number(region.dataset.y),
-            width: Number(region.dataset.width), height: Number(region.dataset.height),
-            angle: Number(region.dataset.angle)
-        }
+        direction, startWidth: Number(region.dataset.startWidth), startHeight: Number(region.dataset.startHeight),
+        hx, hy, original, isSide: Math.abs(hx) + Math.abs(hy) === 1
     };
 }
 
@@ -113,23 +121,25 @@ export function measureRegion(drag, dx, dy) {
 
 export function drawRegion(region, { x, y, width, height, angle }) {
     region.setAttribute('transform', `translate(${x} ${y}) rotate(${angle})`);
-    const surface = region.querySelector('.region-surface');
     const barProfile = region.querySelector('[data-bar-profile]');
     if (barProfile) {
         barProfile.setAttribute('transform', `scale(${width / 100} ${height / 100})`);
-    } else if (surface.tagName === 'ellipse') {
-        surface.setAttribute('rx', width / 2);
-        surface.setAttribute('ry', height / 2);
     } else {
-        surface.setAttribute('x', -width / 2);
-        surface.setAttribute('y', -height / 2);
-        surface.setAttribute('width', width);
-        surface.setAttribute('height', height);
+        for (const surface of region.querySelectorAll('.region-surface, .region-edge')) {
+            if (surface.tagName === 'ellipse') {
+                surface.setAttribute('rx', width / 2);
+                surface.setAttribute('ry', height / 2);
+            } else {
+                surface.setAttribute('x', -width / 2);
+                surface.setAttribute('y', -height / 2);
+                surface.setAttribute('width', width);
+                surface.setAttribute('height', height);
+            }
+        }
     }
     const label = region.querySelector('.region-label');
     label.setAttribute('transform', `translate(0 ${height * Number(label.dataset.labelOffset)}) rotate(${-angle})`);
     region.querySelector('[data-bar-slot]')?.setAttribute('transform', `translate(0 ${height * .16}) rotate(${-angle})`);
-    region.querySelector('[data-region-handle="rotate"]')?.setAttribute('transform', `translate(${width / 3} ${-height / 5})`);
     for (const handle of region.querySelectorAll('[data-hx]')) {
         handle.setAttribute('transform', `translate(${width * Number(handle.dataset.markX)} ${height * Number(handle.dataset.markY)})`);
     }

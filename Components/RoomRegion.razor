@@ -11,8 +11,11 @@
         @if (IsBar)
         {
             <g data-bar-profile="true" transform="@($"scale({N(Geometry.Width / 100)} {N(Geometry.Height / 100)})")">
-                <path class="region-surface crescent-counter"
-                      d="M-50 47C-50-78 50-78 50 47H29C29-38-29-38-29 47Z" />
+                <path class="region-surface crescent-counter" d="@BarProfile" />
+                @if (ShowHandles)
+                {
+                    <path class="region-edge" data-region-handle="edge" d="@BarProfile" />
+                }
                 <path class="bar-rail" d="M-45 44C-45-70 45-70 45 44" />
                 <path class="bar-inner-edge" d="M-29 45C-29-38 29-38 29 45" />
             </g>
@@ -20,10 +23,19 @@
         else if (TableShape == Shape.Round)
         {
             <ellipse class="region-surface" rx="@N(Geometry.Width / 2)" ry="@N(Geometry.Height / 2)" />
+            @if (ShowHandles)
+            {
+                <ellipse class="region-edge" data-region-handle="edge" rx="@N(Geometry.Width / 2)" ry="@N(Geometry.Height / 2)" />
+            }
         }
         else
         {
             <rect class="region-surface" x="@N(-Geometry.Width / 2)" y="@N(-Geometry.Height / 2)" width="@N(Geometry.Width)" height="@N(Geometry.Height)" rx="8" />
+            @if (ShowHandles)
+            {
+                <rect class="region-edge" data-region-handle="edge" x="@N(-Geometry.Width / 2)" y="@N(-Geometry.Height / 2)"
+                      width="@N(Geometry.Width)" height="@N(Geometry.Height)" rx="8" />
+            }
         }
         @if (TableId is not null)
         {
@@ -71,10 +83,14 @@
             var markX = IsBar && hy < 0 && hx != 0 ? hx * .34 : hx * factor / 2;
             var markY = IsBar ? hy switch { -1 when hx != 0 => -.26, -1 => -.47, 1 => .46, _ => 0 }
                 : hy * factor / 2;
-            <g @key="direction" class="@($"resize-handle handle-{direction}")"
+            var isCorner = hx != 0 && hy != 0;
+            var instruction = isCorner ? $"Tilpas {Label} fra {description}."
+                : $"{Label}, {description}. Træk langs siden for at dreje eller ind og ud for at ændre størrelsen.";
+            <g @key="direction" class="@($"resize-handle handle-{direction} {(isCorner ? "corner-grip" : "side-grip")}")"
                data-region-handle="@direction" data-hx="@hx" data-hy="@hy" data-mark-x="@N(markX)" data-mark-y="@N(markY)"
                transform="@($"translate({N(Geometry.Width * markX)} {N(Geometry.Height * markY)})")"
-               tabindex="0" role="button" aria-label="@($"Tilpas {Label} fra {description}")">
+               tabindex="0" role="button" aria-label="@instruction" aria-keyshortcuts="@(isCorner ? null : "Shift+ArrowLeft Shift+ArrowRight")">
+                <title>@instruction</title>
                 <circle class="resize-hit" r="7.5" />
                 @if (hx != 0 && hy != 0)
                 {
@@ -86,17 +102,12 @@
                 }
             </g>
         }
-        <g class="rotation-handle" data-region-handle="rotate" tabindex="0" role="button"
-           aria-label="@($"Drej {Label}. Hold og drej, eller brug venstre og højre piletast.")"
-           transform="@($"translate({N(Geometry.Width / 3)} {N(-Geometry.Height / 5)})")">
-            <title>@($"Hold og drej {Label} · {N(Geometry.Rotation)}°")</title>
-            <circle r="8" />
-            <path d="M-5 0a5 5 0 1 1 3 4.6M-5-5v5h5" transform="scale(.7)" />
-        </g>
     }
 </g>
 
 @code {
+    private const string BarProfile = "M-50 47C-50-78 50-78 50 47H29C29-38-29-38-29 47Z";
+
     private static readonly (string Direction, int X, int Y, string Description)[] Handles =
     [
         ("nv", -1, -1, "øverste venstre hjørne"), ("n", 0, -1, "øverste side"),
