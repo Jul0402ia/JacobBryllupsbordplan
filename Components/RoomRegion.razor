@@ -1,26 +1,53 @@
-<g class="room-region @(TableId is null ? "dance-floor" : "buffet-region") @(Selected ? "region-selected" : "")"
+<g class="room-region @RegionClass @(Selected ? "region-selected" : "")"
    data-region="true" data-table="@TableId" data-x="@N(Geometry.X)" data-y="@N(Geometry.Y)"
    data-width="@N(Geometry.Width)" data-height="@N(Geometry.Height)" data-angle="@N(Geometry.Rotation)"
-   data-min-width="@(TableId is null ? DanceFloor.MinimumWidth : 55)" data-min-height="@(TableId is null ? DanceFloor.MinimumHeight : 30)"
+   data-min-width="@N(Limits.MinWidth)" data-min-height="@N(Limits.MinHeight)"
+   data-width-factor="@N(Limits.WidthFactor)" data-height-factor="@N(Limits.HeightFactor)" data-margin="@N(Limits.Margin)"
    transform="@($"translate({N(Geometry.X)} {N(Geometry.Y)}) rotate({N(Geometry.Rotation)})")">
-    <rect class="region-surface" x="@N(-Geometry.Width / 2)" y="@N(-Geometry.Height / 2)" width="@N(Geometry.Width)" height="@N(Geometry.Height)" rx="8"
-          data-region-handle="move" role="button" tabindex="0" aria-label="@($"Flyt {Label.ToLowerInvariant()}")"
-          @onclick="OnSelect" @onclick:stopPropagation="true" @onkeydown="SelectWithKeyboard" />
-    <text class="region-label" text-anchor="middle" dominant-baseline="central"
-          transform="@($"rotate({N(-Geometry.Rotation)})")">@Label</text>
+    <g class="region-body" data-region-handle="move" role="button" tabindex="0" aria-label="@($"Flyt {Label}")"
+       @onclick="OnSelect" @onclick:stopPropagation="true" @onkeydown="SelectWithKeyboard">
+        <title>@Label</title>
+        @if (TableShape == Shape.Round)
+        {
+            <ellipse class="region-surface" rx="@N(Geometry.Width / 2)" ry="@N(Geometry.Height / 2)" />
+        }
+        else
+        {
+            <rect class="region-surface" x="@N(-Geometry.Width / 2)" y="@N(-Geometry.Height / 2)" width="@N(Geometry.Width)" height="@N(Geometry.Height)" rx="8" />
+        }
+    </g>
+    <g class="region-label" transform="@($"rotate({N(-Geometry.Rotation)})")">
+        <text text-anchor="middle" dominant-baseline="central" y="@(Subtitle is null ? 0 : -5)">@ShortLabel</text>
+        @if (Subtitle is not null)
+        {
+            <g><text class="region-subtitle" text-anchor="middle" y="10">@Subtitle</text></g>
+        }
+    </g>
+    @ChildContent
     @if (ShowHandles)
     {
         @foreach (var (direction, hx, hy, description) in Handles)
         {
-            <rect @key="direction" class="@($"dance-handle handle-{direction}")" x="-7" y="-7" width="14" height="14" rx="3"
-                  data-region-handle="@direction" data-hx="@hx" data-hy="@hy"
-                  transform="@($"translate({N(Geometry.Width * hx / 2)} {N(Geometry.Height * hy / 2)})")"
-                  tabindex="0" role="button" aria-label="@($"Tilpas {Label.ToLowerInvariant()} fra {description}")" />
+            var factor = TableShape == Shape.Round && hx != 0 && hy != 0 ? Math.Sqrt(0.5) : 1;
+            <g @key="direction" class="@($"resize-handle handle-{direction}")"
+               data-region-handle="@direction" data-hx="@hx" data-hy="@hy" data-handle-factor="@N(factor)"
+               transform="@($"translate({N(Geometry.Width * hx * factor / 2)} {N(Geometry.Height * hy * factor / 2)})")"
+               tabindex="0" role="button" aria-label="@($"Tilpas {Label} fra {description}")">
+                <circle class="resize-hit" r="7.5" />
+                @if (hx != 0 && hy != 0)
+                {
+                    <circle class="resize-dot" r="2.6" />
+                }
+                else
+                {
+                    <path class="resize-bar" d="@(hx == 0 ? "M-5 0H5" : "M0-5V5")" />
+                }
+            </g>
         }
         <g class="rotation-handle" data-region-handle="rotate" tabindex="0" role="button"
-           aria-label="@($"Drej {Label.ToLowerInvariant()}. Hold og drej, eller brug venstre og højre piletast.")"
-           transform="@($"translate({N(Geometry.Width / 4)} 0)")">
-            <title>@($"Hold og drej {Label.ToLowerInvariant()} · {N(Geometry.Rotation)}°")</title>
+           aria-label="@($"Drej {Label}. Hold og drej, eller brug venstre og højre piletast.")"
+           transform="@($"translate({N(Geometry.Width / 3)} {N(-Geometry.Height / 5)})")">
+            <title>@($"Hold og drej {Label} · {N(Geometry.Rotation)}°")</title>
             <circle r="8" />
             <path d="M-5 0a5 5 0 1 1 3 4.6M-5-5v5h5" transform="scale(.7)" />
         </g>
@@ -37,14 +64,30 @@
     ];
 
     [Parameter] public RoomRectangle Geometry { get; set; }
+    [Parameter] public RoomLimits Limits { get; set; }
     [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
     [Parameter] public int? TableId { get; set; }
+    [Parameter] public Shape? TableShape { get; set; }
     [Parameter] public bool Selected { get; set; }
     [Parameter] public bool ShowHandles { get; set; } = true;
     [Parameter] public EventCallback OnSelect { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string RegionClass => TableId is null ? "dance-floor"
+        : TableShape is Shape shape ? $"seating-region {shape.ToString().ToLowerInvariant()}" : "buffet-region";
+    private string ShortLabel
+    {
+        get
+        {
+            var text = new StringInfo(Label);
+            var limit = Math.Max(5, (int)(Geometry.Width / 7));
+            return text.LengthInTextElements > limit ? text.SubstringByTextElements(0, limit - 1) + "…" : Label;
+        }
+    }
 
     private Task SelectWithKeyboard(KeyboardEventArgs args) =>
         args.Key is "Enter" or " " ? OnSelect.InvokeAsync() : Task.CompletedTask;
 
-    private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string N(double value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
 }

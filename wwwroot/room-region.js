@@ -16,7 +16,9 @@ export function rotatePoint(x, y, angle) {
 export function regionDrag(handle, room) {
     const region = handle.closest('[data-region]');
     return {
-        region, room, direction: handle.dataset.regionHandle,
+        region, room, widthFactor: Number(region.dataset.widthFactor),
+        heightFactor: Number(region.dataset.heightFactor), margin: Number(region.dataset.margin),
+        direction: handle.dataset.regionHandle,
         hx: Number(handle.dataset.hx), hy: Number(handle.dataset.hy),
         original: {
             x: Number(region.dataset.x), y: Number(region.dataset.y),
@@ -26,7 +28,9 @@ export function regionDrag(handle, room) {
     };
 }
 
-function extents(width, height, angle) {
+function extents(width, height, angle, drag) {
+    width *= drag.widthFactor;
+    height *= drag.heightFactor;
     const { x, y } = rotatePoint(1, 0, angle);
     return {
         bx: (width * Math.abs(x) + height * Math.abs(y)) / 2,
@@ -34,25 +38,25 @@ function extents(width, height, angle) {
     };
 }
 
-function fit(geometry, room) {
-    const bounds = room.viewBox.baseVal;
-    const { bx, by } = extents(geometry.width, geometry.height, geometry.angle);
-    const scale = Math.min(1, bounds.width / (2 * bx), bounds.height / (2 * by));
+function fit(geometry, drag) {
+    const bounds = drag.room.viewBox.baseVal;
+    const { bx, by } = extents(geometry.width, geometry.height, geometry.angle, drag);
+    const scale = Math.min(1, (bounds.width - 2 * drag.margin) / (2 * bx), (bounds.height - 2 * drag.margin) / (2 * by));
     return {
         ...geometry, width: geometry.width * scale, height: geometry.height * scale,
-        x: clamp(geometry.x, bx * scale, bounds.width - bx * scale),
-        y: clamp(geometry.y, by * scale, bounds.height - by * scale)
+        x: clamp(geometry.x, bx * scale + drag.margin, bounds.width - bx * scale - drag.margin),
+        y: clamp(geometry.y, by * scale + drag.margin, bounds.height - by * scale - drag.margin)
     };
 }
 
 export function turnRegion(drag, angle) {
-    return fit({ ...drag.original, angle }, drag.room);
+    return fit({ ...drag.original, angle }, drag);
 }
 
 export function measureRegion(drag, dx, dy) {
     const { original, room, region, direction, hx, hy } = drag;
     const { x, y, width, height, angle } = original;
-    if (direction === 'move') return fit({ ...original, x: x + dx, y: y + dy }, room);
+    if (direction === 'move') return fit({ ...original, x: x + dx, y: y + dy }, drag);
 
     const motion = rotatePoint(dx, dy, -angle);
     const minWidth = Number(region.dataset.minWidth);
@@ -73,11 +77,11 @@ export function measureRegion(drag, dx, dy) {
         return { x: x + offset.x, y: y + offset.y, width: width + dw, height: height + dh, angle };
     }
     function inside(candidate) {
-        const { bx, by } = extents(candidate.width, candidate.height, angle);
+        const { bx, by } = extents(candidate.width, candidate.height, angle, drag);
         const bounds = room.viewBox.baseVal;
         const tolerance = 0.001;
-        return candidate.x - bx >= -tolerance && candidate.y - by >= -tolerance &&
-            candidate.x + bx <= bounds.width + tolerance && candidate.y + by <= bounds.height + tolerance;
+        return candidate.x - bx - drag.margin >= -tolerance && candidate.y - by - drag.margin >= -tolerance &&
+            candidate.x + bx + drag.margin <= bounds.width + tolerance && candidate.y + by + drag.margin <= bounds.height + tolerance;
     }
     if (inside(at(1))) return at(1);
 
@@ -95,12 +99,24 @@ export function measureRegion(drag, dx, dy) {
 export function drawRegion(region, { x, y, width, height, angle }) {
     region.setAttribute('transform', `translate(${x} ${y}) rotate(${angle})`);
     const surface = region.querySelector('.region-surface');
-    surface.setAttribute('x', -width / 2);
-    surface.setAttribute('y', -height / 2);
-    surface.setAttribute('width', width);
-    surface.setAttribute('height', height);
+    if (surface.tagName === 'ellipse') {
+        surface.setAttribute('rx', width / 2);
+        surface.setAttribute('ry', height / 2);
+    } else {
+        surface.setAttribute('x', -width / 2);
+        surface.setAttribute('y', -height / 2);
+        surface.setAttribute('width', width);
+        surface.setAttribute('height', height);
+    }
     region.querySelector('.region-label').setAttribute('transform', `rotate(${-angle})`);
-    region.querySelector('[data-region-handle="rotate"]')?.setAttribute('transform', `translate(${width / 4} 0)`);
-    for (const handle of region.querySelectorAll('[data-hx]'))
-        handle.setAttribute('transform', `translate(${width * Number(handle.dataset.hx) / 2} ${height * Number(handle.dataset.hy) / 2})`);
+    region.querySelector('[data-region-handle="rotate"]')?.setAttribute('transform', `translate(${width / 3} ${-height / 5})`);
+    for (const handle of region.querySelectorAll('[data-hx]')) {
+        const factor = Number(handle.dataset.handleFactor);
+        handle.setAttribute('transform', `translate(${width * Number(handle.dataset.hx) * factor / 2} ${height * Number(handle.dataset.hy) * factor / 2})`);
+    }
+    for (const seat of region.querySelectorAll('[data-seat]')) {
+        const x = width * Number(seat.dataset.chairRx);
+        const y = height * Number(seat.dataset.chairRy);
+        seat.setAttribute('transform', `translate(${x} ${y}) rotate(${-angle}) scale(${seat.dataset.chairScale})`);
+    }
 }

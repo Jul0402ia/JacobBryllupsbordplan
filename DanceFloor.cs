@@ -16,21 +16,21 @@ public sealed class DanceFloor
 
 public readonly record struct RoomRectangle(double X, double Y, double Width, double Height, double Rotation)
 {
-    public RoomRectangle Fit(double minWidth, double minHeight)
+    public RoomRectangle Fit(RoomLimits limits)
     {
         if (!double.IsFinite(X) || !double.IsFinite(Y) || !double.IsFinite(Width) ||
             !double.IsFinite(Height) || !double.IsFinite(Rotation))
             throw new PlanException("Vælg en gyldig størrelse, vinkel og placering.");
 
         var rotation = ((Rotation % 360) + 360) % 360;
-        var width = Math.Clamp(Width, minWidth, Room.Width);
-        var height = Math.Clamp(Height, minHeight, Room.Height);
-        var (bx, by) = Room.RectangleBounds(width, height, rotation);
-        var scale = Math.Min(1, Math.Min(Room.Width / (2 * bx), Room.Height / (2 * by)));
+        var width = Math.Clamp(Width, limits.MinWidth, Room.Width);
+        var height = Math.Clamp(Height, limits.MinHeight, Room.Height);
+        var (bx, by) = Room.RectangleBounds(width * limits.WidthFactor, height * limits.HeightFactor, rotation);
+        var scale = Math.Min(1, Math.Min((Room.Width - 2 * limits.Margin) / (2 * bx), (Room.Height - 2 * limits.Margin) / (2 * by)));
         width *= scale;
         height *= scale;
-        bx *= scale;
-        by *= scale;
+        bx = bx * scale + limits.Margin;
+        by = by * scale + limits.Margin;
         return new RoomRectangle(Math.Clamp(X, bx, Math.Max(bx, Room.Width - bx)),
             Math.Clamp(Y, by, Math.Max(by, Room.Height - by)), width, height, rotation);
     }
