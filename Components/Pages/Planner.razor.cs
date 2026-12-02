@@ -17,7 +17,6 @@ public partial class Planner
     private bool ready => loaded && interactive;
     private int zoom = 100;
     private int? selectedGuest, activeTable, copyTable;
-    private bool chairMode;
     private GuestGender newGender, editGender;
     private WeddingTable? ActiveTable => Tables.FirstOrDefault(table => table.Id == activeTable);
     private string guestName = "", query = "", editName = "", editCapacity = "8";
@@ -125,7 +124,7 @@ public partial class Planner
             yield return new("Placeret", true, filtered.Where(guest => guest.TableId is not null).ToList());
     }
 
-    private static string TableName(int id) => $"Bord {id}";
+    private string TableName(int id) => Tables.Any(table => table.Id == id && table.IsBuffet) ? "Buffet" : $"Bord {id}";
     private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     private static string GuestColor(GuestGender gender) => gender switch
     {
@@ -150,6 +149,19 @@ public partial class Planner
         editCapacity = "8";
         editShape = Shape.Round;
         Open(new("table", "Tilføj et bord", "Opret bord"));
+    }
+
+    private void ChooseShape(Shape shape)
+    {
+        if (dialog?.Id is null && shape != editShape)
+            editCapacity = shape == Shape.Square ? "4" : "8";
+        editShape = shape;
+    }
+
+    private async Task AddBuffet()
+    {
+        dialogError = null;
+        if (await Commit(Store.AddBuffet, message => dialogError = message)) dialog = null;
     }
 
     private void EditTable(WeddingTable table)
@@ -258,7 +270,6 @@ public partial class Planner
     private void SelectTable(int id)
     {
         if (!ready || busy || copyTable is not null) return;
-        if (activeTable != id) chairMode = false;
         selectedGuest = null;
         activeTable = id;
     }
@@ -267,20 +278,11 @@ public partial class Planner
     {
         activeTable = null;
         copyTable = null;
-        chairMode = false;
-    }
-
-    private void ToggleChairs()
-    {
-        chairMode = !chairMode;
-        selectedGuest = null;
-        copyTable = null;
     }
 
     private void StartCopy()
     {
         copyTable = copyTable is null ? activeTable : null;
-        chairMode = false;
         selectedGuest = null;
     }
 
@@ -342,7 +344,7 @@ public partial class Planner
 
     private async Task ClickSeat(int table, int seat, Guest? guest)
     {
-        if (copyTable is not null || chairMode) return;
+        if (copyTable is not null) return;
         if (selectedGuest is int id && id != guest?.Id)
             await PlaceGuest(id, table, seat);
         else if (guest is not null)
