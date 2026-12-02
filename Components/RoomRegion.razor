@@ -29,17 +29,7 @@
         {
             @if (IsBar)
             {
-                <g class="region-decoration bar-tools" data-decor-x="-.37" data-decor-y=".13" data-decor-angle="-12" transform="@DecorTransform(-.37, .13, -12)">
-                    <rect class="bar-mat" x="-14" y="-10" width="32" height="23" rx="3" />
-                    <path class="bottle bottle-amber" d="M-10-11h4v5l2 3v12h-8V-3l2-3Z" />
-                    <path class="bottle bottle-green" d="M0-14h4v6l2 4V9h-8V-4l2-4Z" />
-                    <path class="glass" d="M9-4h8l-1 6h-6Zm4 6v5m-3 0h6" />
-                </g>
-                <g class="region-decoration bar-service" data-decor-x=".37" data-decor-y=".20" data-decor-angle="14" transform="@DecorTransform(.37, .20, 14)">
-                    <rect class="glass-tray" x="-13" y="-9" width="26" height="19" rx="3" />
-                    <path class="glass" d="M-9-5h7l-3.5 4zm3.5 4v5m-3 0h6M2-5h7L5.5-1zm3.5 4v5m-3 0h6" />
-                    <path class="glass-reflection" d="M-7.5-4h3.5m7.5 0h3.5" />
-                </g>
+                <BarDrinkware Geometry="Geometry" />
             }
             else if (SeatingTable is WeddingTable table)
             {

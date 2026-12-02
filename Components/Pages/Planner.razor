@@ -262,7 +262,7 @@
                                                 var chair = (X: ratio.X * rectangle.Width, Y: ratio.Y * rectangle.Height);
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
                                                 var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
-                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(Room.ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.TableScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.TableScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
+                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(Room.ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.ChairScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.ChairScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
                                                     <title>@label</title>
                                                     <g class="chair-frame" transform="@($"rotate({N(Room.ChairFacing(table.Shape, ratio) + table.Rotation)})")">
                                                         <rect class="chair-wood" x="-10" y="-10" width="20" height="20" rx="5" />
@@ -280,10 +280,11 @@
                                                         </g>
                                                         @if (showGuestNames)
                                                         {
-                                                            var labelOffset = SeatLabelOffset(table, seat, chair);
-                                                            <g class="seat-name">
-                                                                <path d="@($"M0 {Math.Sign(labelOffset) * 11} V{labelOffset - (labelOffset > 0 ? 13 : -4)}")" />
-                                                                <text text-anchor="middle" y="@labelOffset">@GuestLabelOnPlan(guest)</text>
+                                                            var nameOnPlan = GuestLabelOnPlan(guest);
+                                                            var (labelY, anchor) = SeatLabelPosition(table, seat, chair, nameOnPlan);
+                                                            <g class="seat-name @(selectedGuest == guest.Id ? "name-selected" : "")">
+                                                                <path d="@($"M0 {Math.Sign(labelY) * 12} V{labelY - (labelY > 0 ? 15 : -5)}")" />
+                                                                <text text-anchor="@anchor" y="@labelY">@nameOnPlan</text>
                                                             </g>
                                                         }
                                                     }

@@ -136,6 +136,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
+            await UpdateStandardTableSizes(db);
             await transaction.CommitAsync();
             initialized = true;
         }
@@ -144,6 +145,26 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             try { await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON"); }
             finally { await db.Database.CloseConnectionAsync(); }
         }
+    }
+
+    private static async Task UpdateStandardTableSizes(PlanDb db)
+    {
+        const double previousScale = .62;
+        var tables = await db.Tables.Where(table => table.Capacity > 0 && table.TableWidth == 0 && table.TableHeight == 0)
+            .ToListAsync();
+        foreach (var table in tables)
+        {
+            var (halfWidth, halfHeight) = Room.Size(table.Shape);
+            if ((table.StartWidth == 0 && table.StartHeight == 0) ||
+                (Math.Abs(table.StartWidth - 2 * halfWidth * previousScale) < .001 &&
+                 Math.Abs(table.StartHeight - 2 * halfHeight * previousScale) < .001))
+            {
+                var size = Room.TableRectangle(table);
+                (table.StartWidth, table.StartHeight) = (size.Width, size.Height);
+            }
+            Room.Clamp(table);
+        }
+        await db.SaveChangesAsync();
     }
 
     private static async Task UpgradeTables(PlanDb db)
