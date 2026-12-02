@@ -143,6 +143,9 @@ export function drawRegion(region, { x, y, width, height, angle }) {
     for (const artwork of region.querySelectorAll('[data-decor-x]')) {
         const x = width * Number(artwork.dataset.decorX);
         const y = height * Number(artwork.dataset.decorY);
-        artwork.setAttribute('transform', `translate(${x} ${y}) scale(${decorScale})`);
+        // Artwork remains in the furniture's coordinate space and turns with it.
+        const angle = artwork.dataset.decorAngle ?? 0;
+        const scale = decorScale * Number(artwork.dataset.decorScale ?? 1);
+        artwork.setAttribute('transform', `translate(${x} ${y}) rotate(${angle}) scale(${scale})`);
     }
 }

@@ -29,43 +29,39 @@
         {
             @if (IsBar)
             {
-                <g class="region-decoration bar-tools" data-decor-x="-.37" data-decor-y=".13" transform="@DecorTransform(-.37, .13)">
+                <g class="region-decoration bar-tools" data-decor-x="-.37" data-decor-y=".13" data-decor-angle="-12" transform="@DecorTransform(-.37, .13, -12)">
                     <rect class="bar-mat" x="-14" y="-10" width="32" height="23" rx="3" />
                     <path class="bottle bottle-amber" d="M-10-11h4v5l2 3v12h-8V-3l2-3Z" />
                     <path class="bottle bottle-green" d="M0-14h4v6l2 4V9h-8V-4l2-4Z" />
                     <path class="glass" d="M9-4h8l-1 6h-6Zm4 6v5m-3 0h6" />
                 </g>
-                <g class="region-decoration bar-service" data-decor-x=".37" data-decor-y=".20" transform="@DecorTransform(.37, .20)">
+                <g class="region-decoration bar-service" data-decor-x=".37" data-decor-y=".20" data-decor-angle="14" transform="@DecorTransform(.37, .20, 14)">
+                    <rect class="glass-tray" x="-13" y="-9" width="26" height="19" rx="3" />
                     <path class="glass" d="M-9-5h7l-3.5 4zm3.5 4v5m-3 0h6M2-5h7L5.5-1zm3.5 4v5m-3 0h6" />
+                    <path class="glass-reflection" d="M-7.5-4h3.5m7.5 0h3.5" />
                 </g>
             }
-            else if (TableShape is null)
+            else if (SeatingTable is WeddingTable table)
             {
-                <g class="region-decoration buffet-tray" data-decor-x="-.29" data-decor-y="-.23" transform="@DecorTransform(-.29, -.23)">
-                    <rect x="-12" y="-6" width="24" height="12" rx="4" />
-                    <rect class="salad-bed" x="-9.5" y="-3.6" width="19" height="7.2" rx="3" />
-                    <path class="salad-leaves" d="M-6 2l-1.6-2 2-1.2m3 2.8-1-2 2.2-1M2 1.7L1-1l2.4-.2m3 2.5L5-1.4l2.4.4" />
-                    <circle class="salad-tomato" cx="-5.5" cy=".2" r="1" />
-                    <circle class="salad-tomato" cx="4.3" cy=".8" r="1" />
-                </g>
-                <g class="region-decoration buffet-tray" data-decor-x=".29" data-decor-y=".23" transform="@DecorTransform(.29, .23)">
-                    <rect x="-12" y="-6" width="24" height="12" rx="4" />
-                    <path class="bread-rolls" d="M-10 2q-1-5 3-5 3 0 3 4v1zm7 0q-1-5 3-5 3 0 3 4v1zm7 0q-1-5 3-5 3 0 3 4v1Z" />
-                    <path class="bread-scores" d="M-8-1l1 1m6-1 1 1m6-1 1 1" />
-                </g>
+                @for (var index = 1; index <= table.Capacity; index++)
+                {
+                    var chair = Room.ChairRatio(table, index);
+                    var setting = Room.PlaceSettingRatio(table.Shape, chair);
+                    var facing = Room.ChairFacing(table.Shape, chair) + 180;
+                    var scale = table.Capacity >= 16 ? .78 : 1;
+                    <g @key="index" class="region-decoration table-setting" data-place-setting="@index"
+                       data-decor-x="@N(setting.X)" data-decor-y="@N(setting.Y)" data-decor-angle="@N(facing)" data-decor-scale="@N(scale)"
+                       transform="@DecorTransform(setting.X, setting.Y, facing, scale)">
+                        <circle class="dinner-plate" r="5.6" />
+                        <circle class="plate-rim" r="3.65" />
+                        <path class="place-fork" d="M-8.5-4v8m-1.1-8v3l1.1 1 1.1-1v-3" />
+                        <path class="place-knife" d="M7.8 4v-7l1.5-1v5H7.8" />
+                    </g>
+                }
             }
             else
             {
-                @foreach (var sign in new[] { -1, 1 })
-                {
-                    var dx = sign * .26;
-                    var dy = sign * .30;
-                    <g class="region-decoration table-setting" data-decor-x="@N(dx)" data-decor-y="@N(dy)" transform="@DecorTransform(dx, dy)">
-                        <circle r="5.6" />
-                        <circle class="plate-rim" r="3.7" />
-                        <path d="M-8-4v8m16-8v8" />
-                    </g>
-                }
+                <BuffetFood Width="Geometry.Width" Height="Geometry.Height" />
             }
         }
     </g>
@@ -127,6 +123,7 @@
     [Parameter] public string? Subtitle { get; set; }
     [Parameter] public int? TableId { get; set; }
     [Parameter] public Shape? TableShape { get; set; }
+    [Parameter] public WeddingTable? SeatingTable { get; set; }
     [Parameter] public bool Selected { get; set; }
     [Parameter] public bool ShowHandles { get; set; } = true;
     [Parameter] public EventCallback OnSelect { get; set; }
@@ -144,8 +141,8 @@
         }
     }
 
-    private string DecorTransform(double x, double y) =>
-        $"translate({N(Geometry.Width * x)} {N(Geometry.Height * y)}) scale({N(Math.Min(1, Math.Min(Geometry.Width / 95, Geometry.Height / 55)))})";
+    private string DecorTransform(double x, double y, double angle, double scale = 1) =>
+        $"translate({N(Geometry.Width * x)} {N(Geometry.Height * y)}) rotate({N(angle)}) scale({N(scale * Math.Min(1, Math.Min(Geometry.Width / 95, Geometry.Height / 55)))})";
 
     private Task SelectWithKeyboard(KeyboardEventArgs args) =>
         args.Key is "Enter" or " " ? OnSelect.InvokeAsync() : Task.CompletedTask;

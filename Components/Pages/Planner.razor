@@ -205,7 +205,7 @@
                         <div class="floor-stage" style="@($"--zoom:{N(zoom / 100.0)}")">
                             <svg class="floor" viewBox="@($"0 0 {Room.Width} {Room.Height}")" aria-label="Bordplan set oppefra" data-room="true" data-copy="@(copyTable is not null ? "true" : null)" @onclick="FloorClick" @onclick:stopPropagation="true">
                                 <RoomMaterials />
-                                <rect width="@Room.Width" height="@Room.Height" fill="url(#oak-planks)" />
+                                <image href="materials/natural-oak.webp" width="@Room.Width" height="@Room.Height" preserveAspectRatio="none" />
                                 <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
                                 <RoomRegion Label="Dansegulv" Limits="Room.DanceLimits" Geometry="@(new RoomRectangle(Floor.X + Floor.Width / 2, Floor.Y + Floor.Height / 2, Floor.Width, Floor.Height, Floor.Rotation))" ShowHandles="@(copyTable is null)" />
                                 <g class="room-entrance" role="img" aria-label="Indgang med to åbne døre" transform="@($"translate({Room.Width / 2} {Room.Height})")">
@@ -229,7 +229,7 @@
                                 {
                                     var rectangle = Room.TableRectangle(table);
                                     var occupied = Guests.Count(guest => guest.TableId == table.Id);
-                                    <RoomRegion @key="table.Id" Label="@TableName(table.Id)" TableId="table.Id" TableShape="@(table.IsServiceTable ? null : table.Shape)" IsBar="table.IsBar" StartingSize="Room.StartingSize(table)"
+                                    <RoomRegion @key="table.Id" Label="@TableName(table.Id)" TableId="table.Id" TableShape="@(table.IsServiceTable ? null : table.Shape)" IsBar="table.IsBar" SeatingTable="@(table.IsServiceTable ? null : table)" StartingSize="Room.StartingSize(table)"
                                                 Selected="@(activeTable == table.Id)" Limits="Room.TableLimits(table)" Geometry="rectangle"
                                                 Subtitle="@(table.IsServiceTable ? null : $"{occupied}/{table.Capacity} optaget")"
                                                 ShowHandles="@(copyTable is null)" OnSelect="() => SelectTable(table.Id)">
@@ -262,9 +262,9 @@
                                                 var chair = (X: ratio.X * rectangle.Width, Y: ratio.Y * rectangle.Height);
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
                                                 var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
-                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.TableScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.TableScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
+                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(Room.ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.TableScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.TableScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
                                                     <title>@label</title>
-                                                    <g class="chair-frame" transform="@($"rotate({N(ChairFacing(table.Shape, ratio) + table.Rotation)})")">
+                                                    <g class="chair-frame" transform="@($"rotate({N(Room.ChairFacing(table.Shape, ratio) + table.Rotation)})")">
                                                         <rect class="chair-wood" x="-10" y="-10" width="20" height="20" rx="5" />
                                                         <rect class="chair-disc" x="-7.7" y="-6" width="15.4" height="13" rx="3.3" />
                                                         <path class="chair-back" d="M-8 -8 Q0 -11 8 -8" />
