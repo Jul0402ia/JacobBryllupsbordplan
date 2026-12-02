@@ -25,7 +25,7 @@ public partial class Planner
     private static readonly DanceFloor DefaultFloor = new();
     private bool CanReset => Tables.Count > 0 || Guests.Count > 0 ||
         Floor.X != DefaultFloor.X || Floor.Y != DefaultFloor.Y ||
-        Floor.Width != DefaultFloor.Width || Floor.Height != DefaultFloor.Height;
+        Floor.Width != DefaultFloor.Width || Floor.Height != DefaultFloor.Height || Floor.Rotation != 0;
     private WeddingTable? ActiveTable => Tables.FirstOrDefault(table => table.Id == activeTable);
     private string guestName = "", query = "", editName = "", editCapacity = "8";
     private string? guestError, dialogError, notice;
@@ -158,9 +158,13 @@ public partial class Planner
         return distance + 2;
     }
 
-    private static string GuestColor(GuestGender gender) => gender switch
+    private static string GuestColor(GuestGender gender, WeddingRole role = WeddingRole.None) => (role, gender) switch
     {
-        GuestGender.Man => "color-2", GuestGender.Woman => "color-woman", _ => "color-0"
+        (WeddingRole.Groom, _) => "color-groom",
+        (WeddingRole.Bride, _) => "color-bride",
+        (_, GuestGender.Man) => "color-2",
+        (_, GuestGender.Woman) => "color-woman",
+        _ => "color-0"
     };
     private static string ShapeClass(Shape shape) => shape.ToString().ToLowerInvariant();
 
@@ -337,8 +341,8 @@ public partial class Planner
     public Task EndRotation(int id, double angle) => DragChange(() => Store.Rotate(id, angle));
 
     [JSInvokable]
-    public Task EndDanceDrag(double x, double y, double width, double height)
-        => DragChange(() => Store.SaveDanceFloor(x, y, width, height));
+    public Task EndRegionDrag(int? tableId, double x, double y, double width, double height, double rotation)
+        => DragChange(() => Store.SaveRegion(tableId, new RoomRectangle(x, y, width, height, rotation)));
 
     [JSInvokable]
     public Task ReturnChair(int id, int seat) => DragChange(() => Store.ReturnChair(id, seat));

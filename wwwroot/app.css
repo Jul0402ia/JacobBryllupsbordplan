@@ -273,7 +273,6 @@ a.button { text-decoration: none; }
 [data-copy], [data-copy] * { cursor: crosshair; }
 
 
-.table-surface.buffet-table { --table-fill: #fae7ad; --table-edge: #aa7b34; --table-inner: #fff3cc; --table-ink: #674318; }
 .buffet-choice { margin-bottom: 13px; }
 
 .board-view-tools { display: flex; align-items: center; gap: 7px; }
@@ -293,9 +292,6 @@ a.button { text-decoration: none; }
 .entrance-threshold { stroke: #e0f0e9; stroke-width: 7; }
 .door-swing { fill: none; stroke: #789d8d; stroke-width: 1.4; stroke-dasharray: 4 3; }
 .door-leaves { fill: none; stroke: #3b705f; stroke-width: 4; stroke-linecap: round; }
-.dance-floor { touch-action: none; }
-.dance-surface { fill: url(#dance-tiles); stroke: #8a63b6; stroke-width: 2; cursor: grab; }
-.dance-label { fill: #4c326b; font-size: 16px; font-weight: 800; pointer-events: none; }
 .dance-handle { fill: #fff; stroke: #8154af; stroke-width: 1.6; }
 .dance-handle:hover, .dance-handle:focus-visible { fill: #dfcdf6; }
 .handle-n, .handle-s { cursor: ns-resize; }
@@ -306,3 +302,13 @@ a.button { text-decoration: none; }
 .seating-empty .button { pointer-events: auto; }
 @media (max-width: 760px) { .name-toggle { padding-inline: 5px; } .name-toggle .icon { display: none; } }
 .seat-name path { fill: none; stroke: #8d78a6; stroke-width: 1.25; }
+
+.color-groom { --avatar-bg: #cfe7ff; --avatar-ink: #1c528a; }
+.color-bride { --avatar-bg: #ffd9ed; --avatar-ink: #873064; }
+.room-region { touch-action: none; }
+.region-surface { stroke-width: 2; cursor: grab; }
+.dance-floor .region-surface { fill: url(#dance-tiles); stroke: #8a63b6; }
+.buffet-region .region-surface { fill: #fae7ad; stroke: #aa7b34; }
+.buffet-region.region-selected .region-surface { stroke: #69449b; stroke-width: 3; }
+.region-label { fill: #4c326b; font-size: 15px; font-weight: 800; pointer-events: none; }
+.buffet-region .region-label { fill: #674318; }

@@ -120,7 +120,7 @@
                                 {
                                     <div class="list-row @(selectedGuest == guest.Id ? "selected" : "")" @key="guest.Id">
                                         <button class="row-main guest-source" data-guest="@guest.Id" data-name="@guest.Name" aria-pressed="@(selectedGuest == guest.Id)" title="@($"Vælg eller træk {GuestLabel(guest)}")" @onclick="() => SelectGuest(guest.Id)">
-                                            <span class="avatar @GuestColor(guest.Gender)">
+                                            <span class="avatar @GuestColor(guest.Gender, guest.Role)">
                                                 <Icon Name="person" />
                                                 @if (guest.Role != WeddingRole.None)
                                                 {
@@ -206,27 +206,7 @@
                                 </defs>
                                 <rect width="@Room.Width" height="@Room.Height" fill="url(#floor-grid)" />
                                 <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
-                                <g class="dance-floor" data-dance="true" data-x="@N(Floor.X)" data-y="@N(Floor.Y)" data-width="@N(Floor.Width)" data-height="@N(Floor.Height)"
-                                   data-min-width="@DanceFloor.MinimumWidth" data-min-height="@DanceFloor.MinimumHeight"
-                                   transform="@($"translate({N(Floor.X)} {N(Floor.Y)})")">
-                                    <rect class="dance-surface" x="0" y="0" width="@N(Floor.Width)" height="@N(Floor.Height)" rx="8"
-                                          data-dance-handle="move" role="button" tabindex="0" aria-label="Flyt dansegulv" />
-                                    <text class="dance-label" x="@N(Floor.Width / 2)" y="@N(Floor.Height / 2)" text-anchor="middle" dominant-baseline="central">Dansegulv</text>
-                                    @foreach (var handle in new[]
-                                    {
-                                        ("nv", 0.0, 0.0, "øverste venstre hjørne"), ("n", 0.5, 0.0, "øverste side"),
-                                        ("nø", 1.0, 0.0, "øverste højre hjørne"), ("ø", 1.0, 0.5, "højre side"),
-                                        ("sø", 1.0, 1.0, "nederste højre hjørne"), ("s", 0.5, 1.0, "nederste side"),
-                                        ("sv", 0.0, 1.0, "nederste venstre hjørne"), ("v", 0.0, 0.5, "venstre side")
-                                    })
-                                    {
-                                        var (direction, hx, hy, description) = handle;
-                                        <rect class="@($"dance-handle handle-{direction}")" x="-7" y="-7" width="14" height="14" rx="3"
-                                              data-dance-handle="@direction" data-hx="@N(hx)" data-hy="@N(hy)"
-                                              transform="@($"translate({N(Floor.Width * hx)} {N(Floor.Height * hy)})")"
-                                              tabindex="0" role="button" aria-label="@($"Tilpas dansegulv fra {description}")" />
-                                    }
-                                </g>
+                                <RoomRegion Label="Dansegulv" Geometry="@(new RoomRectangle(Floor.X + Floor.Width / 2, Floor.Y + Floor.Height / 2, Floor.Width, Floor.Height, Floor.Rotation))" ShowHandles="@(copyTable is null)" />
                                 <g class="room-entrance" role="img" aria-label="Indgang med to åbne døre" transform="@($"translate({Room.Width / 2} {Room.Height})")">
                                     <path class="entrance-threshold" d="M-39-1H39" />
                                     <path class="door-swing" d="M-39-36A36 36 0 0 1-3 0M39-36A36 36 0 0 0 3 0" />
@@ -235,12 +215,19 @@
                                 </g>
                                 @foreach (var table in Tables)
                                 {
+                                    if (table.IsBuffet)
+                                    {
+                                        <RoomRegion @key="table.Id" Label="Buffet" TableId="table.Id" Selected="@(activeTable == table.Id)"
+                                                    Geometry="@(new RoomRectangle(table.X, table.Y, table.BuffetWidth, table.BuffetHeight, table.Rotation))"
+                                                    ShowHandles="@(copyTable is null)" OnSelect="() => SelectTable(table.Id)" />
+                                        continue;
+                                    }
                                     var size = Room.Size(table.Shape);
                                     var bound = Room.Bounds(table);
                                     var angle = N(table.Rotation);
                                     <g @key="table.Id" class="table-object @(activeTable == table.Id ? "active-table" : "")" data-table="@table.Id" data-x="@N(table.X)" data-y="@N(table.Y)" data-angle="@angle" data-scale="@N(Room.TableScale)" data-bx="@N(bound.X)" data-by="@N(bound.Y)" transform="@($"translate({N(table.X)} {N(table.Y)})")">
                                         <g data-turn-group="true" transform="@($"rotate({angle}) scale({N(Room.TableScale)})")">
-                                            <g class="@($"table-surface {ShapeClass(table.Shape)} {(table.IsBuffet ? "buffet-table" : "")}")" data-move="true" role="button" tabindex="0" aria-label="@($"Vælg {TableName(table.Id)}. Brug piletasterne til at flytte bordet.")" @onclick="() => SelectTable(table.Id)" @onclick:stopPropagation="true" @onkeydown="e => TableKey(e, table)">
+                                            <g class="@($"table-surface {ShapeClass(table.Shape)}")" data-move="true" role="button" tabindex="0" aria-label="@($"Vælg {TableName(table.Id)}. Brug piletasterne til at flytte bordet.")" @onclick="() => SelectTable(table.Id)" @onclick:stopPropagation="true" @onkeydown="e => TableKey(e, table)">
                                                 <title>@TableName(table.Id) · @WeddingTable.Label(table.Shape) · @table.Capacity stole</title>
                                                 @if (table.Shape == Shape.Round)
                                                 {
@@ -252,11 +239,8 @@
                                                     <rect class="inset" x="@(-size.X + 7)" y="@(-size.Y + 7)" width="@(size.X * 2 - 14)" height="@(size.Y * 2 - 14)" rx="7" />
                                                 }
                                                 <g data-upright="true" transform="@($"rotate({N(-table.Rotation)})")" class="table-label">
-                                                    <text text-anchor="middle" y="@(table.IsBuffet ? 6 : -2)">@TableName(table.Id)</text>
-                                                    @if (!table.IsBuffet)
-                                                    {
-                                                        <g><text text-anchor="middle" y="18" class="table-sub">@Guests.Count(guest => guest.TableId == table.Id)/@table.Capacity optaget</text></g>
-                                                    }
+                                                    <text text-anchor="middle" y="-2">@TableName(table.Id)</text>
+                                                    <text text-anchor="middle" y="18" class="table-sub">@Guests.Count(guest => guest.TableId == table.Id)/@table.Capacity optaget</text>
                                                 </g>
                                             </g>
                                             @for (var index = 1; index <= table.Capacity; index++)
@@ -264,15 +248,16 @@
                                                 var seat = index;
                                                 var chair = Room.Chair(table, seat);
                                                 var home = Room.StartingChair(table, seat);
+                                                var fixedChair = table.CustomChairs.GetValueOrDefault(seat) is { FixedInRoom: true } roomChair ? roomChair : null;
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
                                                 var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
-                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-chair-x="@N(chair.X)" data-chair-y="@N(chair.Y)" data-home-x="@N(home.X)" data-home-y="@N(home.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
+                                                <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-chair-x="@N(chair.X)" data-chair-y="@N(chair.Y)" data-room-x="@(fixedChair is null ? null : N(fixedChair.X))" data-room-y="@(fixedChair is null ? null : N(fixedChair.Y))" data-home-x="@N(home.X)" data-home-y="@N(home.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
                                                     <title>@label · Tryk Home for at sætte stolen på startpladsen</title>
                                                     <circle class="chair-disc" r="10" />
                                                     @if (guest is not null)
                                                     {
                                                         <g class="seat-avatar" data-seat-avatar="true">
-                                                            <title>Træk gæsteikonet for at flytte gæsten. Træk i stolens kant for at flytte stolen.</title>
+                                                            <title>Træk stolen med gæsten. Hold Shift nede for kun at flytte gæsten.</title>
                                                             <circle r="6" fill="transparent" />
                                                             <circle class="person-head" cy="-2.7" r="2.9" />
                                                             <path class="person-body" d="M-5 5a5 5 0 0 1 10 0Z" />
@@ -346,7 +331,7 @@
                             }
                             else
                             {
-                                <span>Træk bordet eller stolen. Træk i stolens kant, hvis den er optaget. Hold og drej det lilla håndtag.</span>
+                                <span>Træk stolen med gæsten. Hold Shift nede for kun at flytte gæsten. Hold og drej de lilla håndtag.</span>
                             }
                         </div>
                         <div class="plan-state @(IsComplete ? "complete" : "")"><span class="status-dot"></span>@PlanStatus</div>

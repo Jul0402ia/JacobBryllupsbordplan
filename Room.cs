@@ -1,6 +1,6 @@
 namespace JacobBryllupsbordplan;
 
-public sealed record ChairPosition(double X, double Y);
+public sealed record ChairPosition(double X, double Y, bool FixedInRoom = false);
 
 public static class Room
 {
@@ -68,7 +68,8 @@ public static class Room
 
     public static ChairPosition Chair(WeddingTable table, int seat)
     {
-        if (table.CustomChairs.TryGetValue(seat, out var custom)) return custom;
+        if (table.CustomChairs.TryGetValue(seat, out var custom))
+            return custom.FixedInRoom ? ToTable(table, custom.X, custom.Y) : custom;
         return StartingChair(table, seat);
     }
 
@@ -78,24 +79,34 @@ public static class Room
         return new ChairPosition(x, y);
     }
 
-    public static bool ValidChair(WeddingTable table, int seat, ChairPosition chair)
+    public static ChairPosition ToRoom(WeddingTable table, double x, double y)
     {
-        var (x, y) = Size(table.Shape);
-        var distance = Math.Sqrt(chair.X * chair.X + chair.Y * chair.Y);
-        if (!double.IsFinite(distance) || distance > 170) return false;
-        var outsideX = Math.Max(0, Math.Abs(chair.X) - x);
-        var outsideY = Math.Max(0, Math.Abs(chair.Y) - y);
-        var clearance = table.Shape == Shape.Round ? distance - x : Math.Sqrt(outsideX * outsideX + outsideY * outsideY);
-        if (clearance < ChairRadius) return false;
-        return Enumerable.Range(1, table.Capacity).Where(index => index != seat).All(index =>
-        {
-            var other = Chair(table, index);
-            return Math.Pow(chair.X - other.X, 2) + Math.Pow(chair.Y - other.Y, 2) >= Math.Pow(2 * ChairRadius, 2);
-        });
+        var angle = table.Rotation * Math.PI / 180;
+        return new ChairPosition(table.X + (x * Math.Cos(angle) - y * Math.Sin(angle)) * TableScale,
+            table.Y + (x * Math.Sin(angle) + y * Math.Cos(angle)) * TableScale);
+    }
+
+    public static ChairPosition ToTable(WeddingTable table, double x, double y)
+    {
+        var angle = table.Rotation * Math.PI / 180;
+        var dx = (x - table.X) / TableScale;
+        var dy = (y - table.Y) / TableScale;
+        return new ChairPosition(dx * Math.Cos(angle) + dy * Math.Sin(angle),
+            -dx * Math.Sin(angle) + dy * Math.Cos(angle));
+    }
+
+    public static (double X, double Y) RectangleBounds(double width, double height, double angle)
+    {
+        var radians = angle * Math.PI / 180;
+        var sin = Math.Abs(Math.Sin(radians));
+        var cos = Math.Abs(Math.Cos(radians));
+        return ((width * cos + height * sin) / 2, (width * sin + height * cos) / 2);
     }
 
     public static (double X, double Y) Bounds(WeddingTable table)
     {
+        if (table.IsBuffet)
+            return RectangleBounds(table.BuffetWidth, table.BuffetHeight, table.Rotation);
         var size = Size(table.Shape);
         var angle = table.Rotation * Math.PI / 180;
         var cos = Math.Cos(angle);
@@ -104,6 +115,7 @@ public static class Room
         var y = table.Shape == Shape.Round ? size.Y : Math.Abs(size.X * sin) + Math.Abs(size.Y * cos);
         for (var seat = 1; seat <= table.Capacity; seat++)
         {
+            if (table.CustomChairs.GetValueOrDefault(seat)?.FixedInRoom == true) continue;
             var chair = Chair(table, seat);
             x = Math.Max(x, Math.Abs(chair.X * cos - chair.Y * sin) + ChairRadius);
             y = Math.Max(y, Math.Abs(chair.X * sin + chair.Y * cos) + ChairRadius);

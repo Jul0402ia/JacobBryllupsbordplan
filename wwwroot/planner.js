@@ -1,3 +1,5 @@
+import { drawRegion, measureRegion, regionDrag, rotatePoint, snappedAngle, turnRegion } from './room-region.js';
+
 const connections = new WeakMap();
 
 export function connect(root, planner) {
@@ -20,59 +22,31 @@ export function connect(root, planner) {
         return target ? { type: target.hasAttribute('data-trash') ? 'trash' : 'unseat', node: target } : {};
     }
 
-    function danceStart(handle, room) {
-        const dance = handle.closest('[data-dance]');
-        return {
-            dance, room, direction: handle.dataset.danceHandle,
-            hx: Number(handle.dataset.hx), hy: Number(handle.dataset.hy),
-            original: {
-                x: Number(dance.dataset.x), y: Number(dance.dataset.y),
-                width: Number(dance.dataset.width), height: Number(dance.dataset.height)
-            }
-        };
+    function saveRegion(drag, position) {
+        const tableId = Number(drag.region.dataset.table) || null;
+        const { x, y, width, height, angle } = position;
+        send('EndRegionDrag', tableId, x, y, width, height, angle);
     }
 
-    function measureDance(drag, dx, dy) {
-        const { original, room, dance, direction, hx, hy } = drag;
-        const { x, y, width, height } = original;
-        const bounds = room.viewBox.baseVal;
-        const minWidth = Number(dance.dataset.minWidth);
-        const minHeight = Number(dance.dataset.minHeight);
-        const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-        if (direction === 'move') {
-            return { x: clamp(x + dx, 0, bounds.width - width), y: clamp(y + dy, 0, bounds.height - height), width, height };
+    function positionChairs(table, x, y, angle) {
+        const scale = Number(table.dataset.scale);
+        for (const seat of table.querySelectorAll('[data-seat]')) {
+            const point = seat.hasAttribute('data-room-x')
+                ? rotatePoint((Number(seat.dataset.roomX) - x) / scale, (Number(seat.dataset.roomY) - y) / scale, -angle)
+                : { x: seat.dataset.chairX, y: seat.dataset.chairY };
+            seat.setAttribute('transform', `translate(${point.x} ${point.y}) rotate(${-angle})`);
         }
-
-        const sx = hx === 0.5 ? 0 : hx === 0 ? -1 : 1;
-        const sy = hy === 0.5 ? 0 : hy === 0 ? -1 : 1;
-        const maxWidth = sx === -1 ? x + width : bounds.width - x;
-        const maxHeight = sy === -1 ? y + height : bounds.height - y;
-        let nextWidth = sx ? clamp(width + sx * dx, minWidth, maxWidth) : width;
-        let nextHeight = sy ? clamp(height + sy * dy, minHeight, maxHeight) : height;
-        if (sx && sy) {
-            // Project the pointer movement onto the diagonal, keeping the opposite corner fixed.
-            const scale = clamp(1 + (sx * dx * width + sy * dy * height) / (width ** 2 + height ** 2),
-                Math.max(minWidth / width, minHeight / height), Math.min(maxWidth / width, maxHeight / height));
-            nextWidth = width * scale;
-            nextHeight = height * scale;
-        }
-        return {
-            x: sx < 0 ? x + width - nextWidth : x,
-            y: sy < 0 ? y + height - nextHeight : y,
-            width: nextWidth, height: nextHeight
-        };
     }
 
-    function drawDance(dance, { x, y, width, height }) {
-        dance.setAttribute('transform', `translate(${x} ${y})`);
-        const surface = dance.querySelector('.dance-surface');
-        surface.setAttribute('width', width);
-        surface.setAttribute('height', height);
-        const label = dance.querySelector('.dance-label');
-        label.setAttribute('x', width / 2);
-        label.setAttribute('y', height / 2);
-        for (const handle of dance.querySelectorAll('[data-hx]'))
-            handle.setAttribute('transform', `translate(${width * Number(handle.dataset.hx)} ${height * Number(handle.dataset.hy)})`);
+    function pointerAngle(point, x, y) {
+        return Math.atan2(point.y - y, point.x - x) * 180 / Math.PI;
+    }
+
+    function dragAngle(drag, point, x, y, initialAngle) {
+        const rawAngle = initialAngle + pointerAngle(point, x, y) - drag.startAngle;
+        const result = snappedAngle(rawAngle, drag.snap);
+        drag.snap = result.snapped;
+        return result.angle;
     }
 
     function start(event) {
@@ -84,11 +58,13 @@ export function connect(root, planner) {
         const handle = event.target.closest('[data-rotate]');
         const table = event.target.closest('[data-table]');
         const guest = event.target.closest('[data-guest]');
-        const danceHandle = event.target.closest('[data-dance-handle]');
-        const movingChair = seat && !event.target.closest('[data-seat-avatar]');
+        const regionHandle = event.target.closest('[data-region-handle]');
+        const movingChair = seat && !(event.shiftKey && guest);
         const start = { pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
-        if (danceHandle) {
-            drag = { ...start, ...danceStart(danceHandle, room), origin: roomPoint(room, event) };
+        if (regionHandle) {
+            const shape = regionDrag(regionHandle, room);
+            const origin = roomPoint(room, event);
+            drag = { ...start, ...shape, origin, startAngle: pointerAngle(origin, shape.original.x, shape.original.y) };
         } else if (handle || movingChair) {
             const group = table.querySelector('[data-turn-group]');
             const point = roomPoint(room, event);
@@ -99,7 +75,7 @@ export function connect(root, planner) {
                 offsetX: movingChair ? local.x - Number(seat.dataset.chairX) : 0,
                 offsetY: movingChair ? local.y - Number(seat.dataset.chairY) : 0,
                 initialAngle: Number(table.dataset.angle),
-                startAngle: Math.atan2(point.y - Number(table.dataset.y), point.x - Number(table.dataset.x))
+                startAngle: pointerAngle(point, Number(table.dataset.x), Number(table.dataset.y))
             };
         } else if (guest) {
             drag = { ...start, guest };
@@ -112,17 +88,12 @@ export function connect(root, planner) {
 
     function turn(event) {
         const point = roomPoint(drag.room, event);
-        const radians = Math.atan2(point.y - Number(drag.table.dataset.y), point.x - Number(drag.table.dataset.x));
-        const rawAngle = drag.initialAngle + (radians - drag.startAngle) * 180 / Math.PI;
-        const closestStop = Math.round(rawAngle / 90) * 90;
-        const distance = Math.abs(rawAngle - closestStop);
-        drag.snap = distance <= (drag.snap ? 8 : 4);
-        drag.angle = drag.snap ? closestStop : rawAngle;
+        const x = Number(drag.table.dataset.x);
+        const y = Number(drag.table.dataset.y);
+        drag.angle = dragAngle(drag, point, x, y, drag.initialAngle);
         drag.group.setAttribute('transform', `rotate(${drag.angle}) scale(${drag.table.dataset.scale})`);
         drag.group.querySelector('[data-upright]').setAttribute('transform', `rotate(${-drag.angle})`);
-        for (const seat of drag.group.querySelectorAll('[data-seat]')) {
-            seat.setAttribute('transform', `translate(${seat.dataset.chairX} ${seat.dataset.chairY}) rotate(${-drag.angle})`);
-        }
+        positionChairs(drag.table, x, y, drag.angle);
     }
 
     function move(event) {
@@ -151,10 +122,13 @@ export function connect(root, planner) {
         }
         event.preventDefault();
 
-        if (drag.dance) {
+        if (drag.region) {
             const point = roomPoint(drag.room, event);
-            drag.next = measureDance(drag, point.x - drag.origin.x, point.y - drag.origin.y);
-            drawDance(drag.dance, drag.next);
+            const { x, y, angle } = drag.original;
+            drag.next = drag.direction === 'rotate'
+                ? turnRegion(drag, dragAngle(drag, point, x, y, angle))
+                : measureRegion(drag, point.x - drag.origin.x, point.y - drag.origin.y);
+            drawRegion(drag.region, drag.next);
         } else if (drag.rotating) {
             turn(event);
         } else if (drag.chair) {
@@ -178,6 +152,7 @@ export function connect(root, planner) {
             drag.x = Math.min(width - bx, Math.max(bx, point.x - drag.offsetX));
             drag.y = Math.min(height - by, Math.max(by, point.y - drag.offsetY));
             drag.table.setAttribute('transform', `translate(${drag.x} ${drag.y})`);
+            positionChairs(drag.table, drag.x, drag.y, Number(drag.table.dataset.angle));
         } else {
             drag.ghost.style.transform = `translate(${event.clientX + 13}px, ${event.clientY + 13}px)`;
             drag.highlight?.classList.remove('drop-highlight', 'drop-refused');
@@ -203,19 +178,14 @@ export function connect(root, planner) {
         completed.guest?.classList.remove('drag-source');
         completed.highlight?.classList.remove('drop-highlight', 'drop-refused');
 
-        if (completed.dance) {
-            drawDance(completed.dance, completed.original);
-            if (!cancelled) {
-                const { x, y, width, height } = completed.next;
-                send('EndDanceDrag', x, y, width, height);
-            }
+        if (completed.region) {
+            drawRegion(completed.region, completed.original);
+            if (!cancelled) saveRegion(completed, completed.next);
         } else if (completed.rotating || completed.chair) {
             const { table, group, chair, initialAngle, initialTransform } = completed;
             group.setAttribute('transform', initialTransform);
             group.querySelector('[data-upright]').setAttribute('transform', `rotate(${-initialAngle})`);
-            for (const seat of group.querySelectorAll('[data-seat]')) {
-                seat.setAttribute('transform', `translate(${seat.dataset.chairX} ${seat.dataset.chairY}) rotate(${-initialAngle})`);
-            }
+            positionChairs(table, Number(table.dataset.x), Number(table.dataset.y), initialAngle);
             if (!cancelled) {
                 if (chair) send('EndChairDrag', Number(table.dataset.table), Number(chair.dataset.seat), completed.x, completed.y);
                 else send('EndRotation', Number(table.dataset.table), completed.angle);
@@ -223,6 +193,7 @@ export function connect(root, planner) {
         } else if (completed.table) {
             // Restore the server-rendered transform until the validated drop is saved.
             completed.table.setAttribute('transform', `translate(${completed.table.dataset.x} ${completed.table.dataset.y})`);
+            positionChairs(completed.table, Number(completed.table.dataset.x), Number(completed.table.dataset.y), Number(completed.table.dataset.angle));
             if (!cancelled) send('EndTableDrag', Number(completed.table.dataset.table), completed.x, completed.y);
         } else if (!cancelled) {
             const { type, node } = targetAt(event);
@@ -257,14 +228,19 @@ export function connect(root, planner) {
     root.addEventListener('keydown', event => {
         if (event.key === 'Escape' && root.querySelector('[data-room][data-copy]')) send('CancelCopy');
         if (event.key === 'Home' && event.target.closest('[data-seat]')) event.preventDefault();
-        const handle = event.target.closest('[data-dance-handle]');
+        const handle = event.target.closest('[data-region-handle]');
         const directions = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] };
         if (handle && directions[event.key]) {
             event.preventDefault();
             const room = handle.closest('[data-room]');
             if (room.dataset.copy) return;
-            const { x, y, width, height } = measureDance(danceStart(handle, room), ...directions[event.key]);
-            send('EndDanceDrag', x, y, width, height);
+            const geometry = regionDrag(handle, room);
+            if (geometry.direction === 'rotate') {
+                const sign = Math.sign(directions[event.key][0]);
+                if (sign) saveRegion(geometry, turnRegion(geometry, geometry.original.angle + sign * (event.shiftKey ? 1 : 5)));
+            } else {
+                saveRegion(geometry, measureRegion(geometry, ...directions[event.key]));
+            }
         }
         if (event.target.closest('[data-rotate]') && ['ArrowLeft', 'ArrowRight'].includes(event.key)) event.preventDefault();
         if (event.target.closest('[data-move]') && [' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
