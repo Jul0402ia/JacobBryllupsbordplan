@@ -7,7 +7,8 @@ public static class Room
 {
     public const int Width = 1000;
     public const int Height = 580;
-    public const double TableScale = 0.62;
+    public const double TableScale = 0.69;
+    public const double ChairScale = 0.68;
     public static readonly RoomLimits DanceLimits = new(DanceFloor.MinimumWidth, DanceFloor.MinimumHeight);
 
     public static (double X, double Y) Size(Shape shape) => shape switch
@@ -119,7 +120,7 @@ public static class Room
         return new RoomLimits(Math.Min(start.Width, 2 * size.X * TableScale * minScale),
             Math.Min(start.Height, 2 * size.Y * TableScale * minScale),
             Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.X))),
-            Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.Y))), 8);
+            Math.Max(1, 2 * ratios.Max(ratio => Math.Abs(ratio.Y))), 10);
     }
 
     public static (double X, double Y) RectangleBounds(double width, double height, double angle)

@@ -153,16 +153,20 @@ public partial class Planner
         return duplicateNames.Contains(guest.NameKey) ? $"{shortName} · {guest.Id}" : shortName;
     }
 
-    private static int SeatLabelOffset(WeddingTable table, int seat, (double X, double Y) chair)
+    private static (int Y, string Anchor) SeatLabelPosition(WeddingTable table, int seat, (double X, double Y) chair, string name)
     {
         var radians = table.Rotation * Math.PI / 180;
-        var vertical = chair.X * Math.Sin(radians) + chair.Y * Math.Cos(radians);
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        var vertical = chair.X * sin + chair.Y * cos;
+        var x = table.X + chair.X * cos - chair.Y * sin;
         var y = table.Y + vertical;
-        var distance = 19 + (seat % 2) * 15;
-        if (vertical < 0 && y > (distance + 10) * Room.TableScale ||
-            y > Room.Height - (distance + 8) * Room.TableScale)
-            return -distance;
-        return distance + 2;
+        var distance = 24 + (seat % 2) * 17;
+        var above = (vertical < 0 && y > (distance + 19) * Room.ChairScale) ||
+            y > Room.Height - (distance + 11) * Room.ChairScale;
+        var halfLabelWidth = new StringInfo(name).LengthInTextElements * 5.3 * Room.ChairScale + 5;
+        var anchor = x < halfLabelWidth ? "start" : x > Room.Width - halfLabelWidth ? "end" : "middle";
+        return (above ? -distance : distance, anchor);
     }
 
     private static string GuestColor(GuestGender gender, WeddingRole role = WeddingRole.None) => (role, gender) switch

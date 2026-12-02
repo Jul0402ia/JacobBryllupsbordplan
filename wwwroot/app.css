@@ -278,7 +278,7 @@ a.button { text-decoration: none; }
 .guest-tiara { fill: #f4d8ff; stroke: #77388d; stroke-width: .8; pointer-events: none; }
 .tiara-jewel { fill: #9c3aa9; pointer-events: none; }
 .seat-name { pointer-events: none; }
-.seat .seat-name text { font-size: 15px; font-weight: 800; fill: #2f1e46; stroke: #fbf8ff; stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+.seat .seat-name text { font-size: 18px; font-weight: 800; fill: #23152f; stroke: #fffaf0; stroke-width: 5; stroke-linejoin: round; paint-order: stroke; }
 .room-entrance { pointer-events: none; }
 .room-entrance text { fill: #315d50; font-size: 15px; font-weight: 800; }
 .door-swing { fill: none; stroke: #789d8d; stroke-width: 1.4; stroke-dasharray: 4 3; }
@@ -349,10 +349,6 @@ a.button { text-decoration: none; }
 .table-setting .plate-rim { fill: none; stroke: #c4b8aa; }
 .table-setting path { fill: none; stroke: #998679; stroke-width: .85; stroke-linecap: round; }
 .bar-mat { fill: #20342b; stroke: #658176; stroke-width: .8; }
-.bottle { stroke: #23322a; stroke-width: .8; }
-.bottle-amber { fill: #d6a56b; }
-.bottle-green { fill: #8db4a0; }
-.glass { fill: none; stroke: #f4e3b9; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
 .resize-dot { fill: #59406d; stroke: #fff5e3; stroke-width: .8; }
 .resize-bar { stroke: #59406d; filter: drop-shadow(0 0 1px #fff5e3); }
 .size-latched .resize-dot { fill: #2f7356; }
@@ -389,8 +385,6 @@ a.button { text-decoration: none; }
 .bartender-station.drop-refused .bartender-disc { fill: #fbe0de; stroke: #b33a53; stroke-width: 2; }
 .bartender-label { pointer-events: none; font-size: 10px; font-weight: 800; fill: #32271e; stroke: #f5e1c4; stroke-width: 2.6; paint-order: stroke; }
 
-.glass-tray { fill: #263b32; stroke: #b39370; stroke-width: .8; }
-.glass-reflection { fill: none; stroke: #fff7dd; stroke-width: .7; stroke-linecap: round; }
 .buffet-dish .serving-tray { fill: #eee3cc; stroke: #8d7058; stroke-width: .8; }
 .roast-crust { fill: #935343; stroke: #5b3325; stroke-width: .85; }
 .roast-slices { fill: none; stroke: #eab29a; stroke-width: 1.2; stroke-linecap: round; }
@@ -414,3 +408,26 @@ a.button { text-decoration: none; }
 .buffet-cutlery { fill: none; stroke: #fff3dd; stroke-width: .8; stroke-linecap: round; }
 .slaw-base { fill: #b98d6a; }
 .slaw-strands { fill: none; stroke: #f0c992; stroke-width: .8; stroke-linecap: round; }
+
+.seat .name-selected text { fill: #56328a; stroke: #fff5d7; }
+.bartender-label { font-size: 12px; }
+.bar-mat-ribs { fill: none; stroke: #648172; stroke-width: .5; opacity: .42; }
+.bar-bottle { stroke: #172d25; stroke-width: .9; stroke-linejoin: round; }
+.bottle-whisky { fill: url(#whisky-glass); }
+.bottle-wine { fill: url(#wine-glass); }
+.bottle-cap { stroke: #302f26; stroke-width: .55; }
+.brass-cap { fill: #cdb073; }
+.wine-cap { fill: #8d4349; }
+.spirit-label { fill: #f0dfb5; stroke: #8a6743; stroke-width: .55; }
+.wine-label { fill: #e7dfc7; stroke: #657960; stroke-width: .5; }
+.bottle-detail { fill: none; stroke: #766047; stroke-width: .55; stroke-linecap: round; }
+.bottle-shine { fill: none; stroke: #f6e8c1; stroke-width: .65; opacity: .78; stroke-linecap: round; }
+.bar-serving-tray { fill: #423b2e; stroke: #b6a075; stroke-width: .82; }
+.coaster { fill: #7f795c; stroke: #b5a585; stroke-width: .55; }
+.bar-glass { fill: #c6d6c6; fill-opacity: .3; stroke: #e9f2d6; stroke-width: .9; stroke-linecap: round; stroke-linejoin: round; }
+.wine-pour { fill: #b9515c; }
+.rocks-glass { fill: #b7c8b7; stroke: #f1e9be; stroke-width: .85; }
+.rocks-pour { fill: #c28a4a; }
+.ice-cube { fill: #f7e4c3; fill-opacity: .85; stroke: #fef3da; stroke-width: .45; }
+.citrus-garnish { fill: none; stroke: #f1c96d; stroke-width: 1.15; stroke-linecap: round; }
+.glass-light { fill: none; stroke: #fff7df; stroke-width: .75; stroke-linecap: round; }

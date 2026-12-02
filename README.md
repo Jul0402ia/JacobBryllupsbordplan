@@ -34,7 +34,7 @@ Begynd med fiktive gæster. Hver gyldig ændring gemmes automatisk i `App_Data/b
 | Klik på et bord med en gæst på planen, og vælg **Slet bord**. Prøv både **Annuller** og **Slet bord**. Slet derefter en anden placeret gæst fra gæstelisten. | Annullering bevarer data. Gæsten ved det slettede bord placeres tilbage på listen. Gæstens egen sletteknap fjerner gæsten og frigiver stolen. |
 | Zoom ind, flyt et bord eller en gæst, og klik på procenttallet. Vælg også **Byt pladser** med to placerede gæster. | Zoom skalerer hele planen uden at ændre koordinaterne. Ved ombytning bytter gæsterne præcis de to valgte stole. |
 | Åbn **Tilføj bord**, og klik på **Tilføj buffetbord uden stole**. | Planen får et rektangulært bord mærket **Buffet** med stegt kød, kartofler, salat, brød, dressinger og tallerkener. Det kan flyttes, drejes, kopieres og ændres i størrelse med samme håndtag som dansegulvet. Det tæller med i grænsen på 20 borde. |
-| Vælg **Tilføj bord → Tilføj bar uden stole**, og gør baren større. Drej den med det lilla håndtag. | Halvmånebaren vises med flasker og glas og har en plads til en bartender bag disken. Den kan flyttes, skaleres og drejes som buffetbordet. |
+| Vælg **Tilføj bord → Tilføj bar uden stole**, og gør baren større. Drej den med det lilla håndtag. | Halvmånebaren vises med vin- og whiskyflasker samt glas og har en plads til en bartender bag disken. Den kan flyttes, skaleres og drejes som buffetbordet. |
 | Markér **Bartender**, når du opretter eller redigerer en gæst. Træk derefter gæsten til pladsen inde i halvmånebaren. | Der kan stå én bartender ved hver bar. Bartenderpladsen tæller som en placering, men bruger ingen stol. Når du sletter baren eller fjerner rollen, flyttes gæsten tilbage til **Ikke placeret**. |
 | Gør et spisebord eller buffetbord større, og træk størrelseshåndtaget tilbage mod startstørrelsen. Prøv også **Startstørrelse** på et markeret bord. | Håndtaget griber let tæt på startstørrelsen, og knappen gendanner den direkte. |
 | Ændr antallet af stole på et bord, og drej derefter bordet. | Der er en tallerken, kniv og gaffel ud for hver stol. Opdækningen følger med, når bordet drejes eller ændrer størrelse. |
@@ -48,6 +48,8 @@ Begynd med fiktive gæster. Hver gyldig ændring gemmes automatisk i `App_Data/b
 ## Rammer for versionen
 
 Appen gemmer én bordplan pr. appmappe og er beregnet til én bruger på en computer med mus og tastatur. Der kan oprettes op til 20 borde. Spiseborde har 1–20 stole. Buffetborde og barer har ingen stole. Borde kan overlappe. Når du reducerer antallet af stole, fjernes stolene med de højeste numre først. Ved ændring af bordform eller rotation flytter appen kun bordet, hvis det er nødvendigt for at holde det helt inden for lokalet.
+
+Standardborde og stole er gjort lidt større, og gæstenavnene på planen har større skrift. Tidligere justerede bordmål bevares.
 
 Når opdateringen åbner en eksisterende database, opgraderes den automatisk. Stole, der tidligere blev flyttet manuelt, vises igen på deres faste pladser ved bordet. Gæster beholder bord og stolenummer. Retter fra den tidligere buffetside ligger stadig i databasen uden at blive vist på bordplanen. Tidligere bordnavne vises igen. Navne kan redigeres eller ryddes under **Rediger bord**. Eksisterende gæster starter med køn **Ikke angivet** og kan redigeres enkeltvis.
 
