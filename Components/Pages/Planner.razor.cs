@@ -8,7 +8,13 @@ namespace JacobBryllupsbordplan.Components.Pages;
 public partial class Planner
 {
     private static readonly CultureInfo Danish = CultureInfo.GetCultureInfo("da-DK");
-    private SeatingPlan plan = new([], [], new DanceFloor());
+    private static SeatingPlan EmptyPlan() => new([], [], new DanceFloor(), [], []);
+    private SeatingPlan plan = EmptyPlan();
+    private PlanEntry[] planEntries = [];
+    private PlanEntry? activePlan;
+    private PlanStore Store = null!;
+    private string ActivePlanId => activePlan?.Id.ToString() ?? "";
+    private string editPlanName = "";
     private Dictionary<(int Table, int Seat), Guest> Seats = [];
     private ElementReference root;
     private IJSObjectReference? module;
@@ -19,6 +25,28 @@ public partial class Planner
     private int? selectedGuest, activeTable, copyTable;
     private GuestGender newGender, editGender;
     private bool newBartender, editBartender;
+    private List<int> newConflicts = [], editConflicts = [];
+
+    private IEnumerable<Guest> ConflictingGuests(int guestId) => plan.GuestConflicts
+        .Where(conflict => conflict.FirstId == guestId || conflict.SecondId == guestId)
+        .Join(Guests, conflict => conflict.FirstId == guestId ? conflict.SecondId : conflict.FirstId,
+            guest => guest.Id, (_, guest) => guest);
+
+    private IEnumerable<(int Id, string Name)> ConflictChoices(int? excluded = null) => Guests
+        .Where(guest => guest.Id != excluded)
+        .OrderBy(guest => guest.Name, StringComparer.Create(Danish, true))
+        .Select(guest => (guest.Id, GuestLabel(guest)));
+
+    private List<string> newNeeds = [], editNeeds = [];
+    private string newNeedDraft = "", editNeedDraft = "";
+
+    private static string NeedsLabel(Guest guest) => string.Join(", ", guest.Needs);
+    private IEnumerable<string> TableNeeds(int id) => Guests
+        .Where(guest => guest.TableId == id || guest.BarId == id)
+        .SelectMany(guest => guest.Needs)
+        .GroupBy(label => label)
+        .OrderBy(group => group.Key, StringComparer.Create(Danish, true))
+        .Select(group => $"{group.Key} ({group.Count()})");
     private WeddingRole editRole;
     private HashSet<string> duplicateNames = [];
     private bool showGuestNames = true;
@@ -53,7 +81,7 @@ public partial class Planner
         loadFailed = false;
         try
         {
-            Apply(await Store.Load());
+            Apply(await LoadPlanView(activePlan?.Id));
             loaded = true;
         }
         catch (Exception exception)
@@ -61,6 +89,75 @@ public partial class Planner
             Logger.LogError(exception, "Bordplanen kunne ikke indlæses");
             loadFailed = true;
         }
+    }
+
+    private async Task<SeatingPlan> LoadPlanView(Guid? preferred)
+    {
+        var entries = await Library.List();
+        var next = entries.FirstOrDefault(entry => entry.Id == preferred) ?? entries.FirstOrDefault();
+        var store = next is null ? null : await Library.Open(next.Id);
+        var updated = store is null ? EmptyPlan() : await store.Load();
+
+        if (next?.Id != activePlan?.Id)
+        {
+            ClearTable();
+            selectedGuest = null;
+            zoom = 100;
+            query = guestName = newNeedDraft = "";
+            guestError = null;
+            newGender = GuestGender.Unspecified;
+            newBartender = false;
+            newNeeds = [];
+            newConflicts = [];
+            showTables = false;
+        }
+        activePlan = next;
+        planEntries = entries;
+        Store = store!;
+        return updated;
+    }
+
+    private Task SwitchPlan(string value) => Guid.TryParse(value, out var id)
+        ? Commit(() => LoadPlanView(id), ErrorNotice)
+        : Task.CompletedTask;
+
+    private void OpenPlanDialog(string kind)
+    {
+        if (!ready || busy) return;
+        editPlanName = kind switch
+        {
+            "rename-plan" => activePlan!.Name,
+            "copy-plan" => activePlan!.Name.Length < 92 ? $"{activePlan.Name} (kopi)" : "",
+            _ => ""
+        };
+        Open(kind switch
+        {
+            "rename-plan" => new(kind, "Omdøb bordplan", "Gem navn"),
+            "copy-plan" => new(kind, "Kopiér bordplan", "Opret kopi"),
+            "delete-plan" => new(kind, $"Slet {activePlan!.Name}?", "Slet bordplan",
+                Description: "Bordplanen og alle dens gæster, borde og placeringer slettes permanent.", Destructive: true),
+            _ => new(kind, "Ny bordplan", "Opret bordplan")
+        });
+    }
+
+    private async Task<SeatingPlan> SavePlanDialog(string kind)
+    {
+        var id = activePlan?.Id;
+        switch (kind)
+        {
+            case "new-plan":
+            case "copy-plan":
+                id = (await Library.Create(editPlanName, kind == "copy-plan" ? id : null)).Id;
+                break;
+            case "rename-plan":
+                await Library.Rename(id!.Value, editPlanName);
+                break;
+            case "delete-plan":
+                await Library.Delete(id!.Value);
+                id = null;
+                break;
+        }
+        return await LoadPlanView(id);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -182,11 +279,19 @@ public partial class Planner
     private async Task AddGuest()
     {
         guestError = null;
-        if (await Commit(() => Store.SaveGuest(null, guestName, newGender, isBartender: newBartender), message => guestError = message))
+        if (!string.IsNullOrWhiteSpace(newNeedDraft))
+        {
+            guestError = "Klik på Tilføj behov for at gemme det indtastede behov.";
+            return;
+        }
+        if (await Commit(() => Store.SaveGuest(null, guestName, newGender, isBartender: newBartender, needs: newNeeds, conflicts: newConflicts), message => guestError = message))
         {
             guestName = "";
             newGender = GuestGender.Unspecified;
             newBartender = false;
+            newNeeds = [];
+            newConflicts = [];
+            newNeedDraft = "";
         }
     }
 
@@ -229,6 +334,9 @@ public partial class Planner
         editGender = guest.Gender;
         editRole = guest.Role;
         editBartender = guest.IsBartender;
+        editNeeds = [.. guest.Needs];
+        editConflicts = ConflictingGuests(guest.Id).Select(other => other.Id).ToList();
+        editNeedDraft = "";
         Open(new("guest", "Rediger gæst", "Gem gæst", guest.Id));
     }
 
@@ -277,6 +385,12 @@ public partial class Planner
         Func<Task<SeatingPlan>> change;
         switch (current.Kind)
         {
+            case "new-plan":
+            case "copy-plan":
+            case "rename-plan":
+            case "delete-plan":
+                change = () => SavePlanDialog(current.Kind);
+                break;
             case "table":
                 if (!int.TryParse(editCapacity, out var capacity))
                 {
@@ -285,7 +399,14 @@ public partial class Planner
                 }
                 change = () => Store.SaveTable(current.Id, editName, editShape, capacity);
                 break;
-            case "guest": change = () => Store.SaveGuest(current.Id, editName, editGender, editRole, editBartender); break;
+            case "guest":
+                if (!string.IsNullOrWhiteSpace(editNeedDraft))
+                {
+                    dialogError = "Tilføj eller opdatér det indtastede behov, før du gemmer gæsten.";
+                    return;
+                }
+                change = () => Store.SaveGuest(current.Id, editName, editGender, editRole, editBartender, editNeeds, editConflicts);
+                break;
             case "delete-table": change = () => Store.DeleteTable(current.Id!.Value); break;
             case "delete-guest": change = () => Store.DeleteGuest(current.Id!.Value); break;
             case "reset": change = Store.Reset; break;
@@ -308,6 +429,9 @@ public partial class Planner
                 zoom = 100;
                 query = "";
                 guestName = "";
+                newNeeds = [];
+                newConflicts = [];
+                newNeedDraft = "";
                 guestError = null;
                 showTables = false;
             }
@@ -339,13 +463,13 @@ public partial class Planner
     }
 
     [JSInvokable]
-    public Task EndRegionDrag(int? tableId, double x, double y, double width, double height, double rotation)
-        => DragChange(() => Store.SaveRegion(tableId, new RoomRectangle(x, y, width, height, rotation)));
+    public Task EndRegionDrag(string planId, int? tableId, double x, double y, double width, double height, double rotation)
+        => DragChange(() => Store.SaveRegion(tableId, new RoomRectangle(x, y, width, height, rotation)), planId);
 
     [JSInvokable]
-    public Task PlaceCopy(double x, double y) => InvokeAsync(async () =>
+    public Task PlaceCopy(string planId, double x, double y) => InvokeAsync(async () =>
     {
-        if (copyTable is not int id) return;
+        if (planId != ActivePlanId || copyTable is not int id) return;
         if (await Commit(() => Store.CopyTable(id, x, y), ErrorNotice))
         {
             copyTable = null;
@@ -355,14 +479,16 @@ public partial class Planner
     });
 
     [JSInvokable]
-    public Task CancelCopy() => InvokeAsync(() =>
+    public Task CancelCopy(string planId) => InvokeAsync(() =>
     {
+        if (planId != ActivePlanId) return;
         copyTable = null;
         StateHasChanged();
     });
 
-    private Task DragChange(Func<Task<SeatingPlan>> edit) => InvokeAsync(async () =>
+    private Task DragChange(Func<Task<SeatingPlan>> edit, string planId) => InvokeAsync(async () =>
     {
+        if (planId != ActivePlanId || activePlan is null || dialog is not null) return;
         var change = Commit(edit, ErrorNotice);
         StateHasChanged();
         await change;
@@ -427,9 +553,9 @@ public partial class Planner
     private Task Unseat(int guestId) => PlaceGuest(guestId, null, null);
 
     [JSInvokable]
-    public Task EndGuestDrag(int id, string target, int? table, int? seat) => InvokeAsync(async () =>
+    public Task EndGuestDrag(string planId, int id, string target, int? table, int? seat) => InvokeAsync(async () =>
     {
-        if (busy || !ready || dialog is not null) return;
+        if (planId != ActivePlanId || activePlan is null || busy || !ready || dialog is not null) return;
         switch (target)
         {
             case "seat" when table is not null && seat is not null:

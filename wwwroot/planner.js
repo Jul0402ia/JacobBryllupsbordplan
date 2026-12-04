@@ -27,7 +27,7 @@ export function connect(root, planner) {
     function saveRegion(drag, position) {
         const tableId = Number(drag.region.dataset.table) || null;
         const { x, y, width, height, angle } = position;
-        send('EndRegionDrag', tableId, x, y, width, height, angle);
+        send('EndRegionDrag', drag.room.dataset.plan, tableId, x, y, width, height, angle);
     }
 
     function pointerAngle(point, x, y) {
@@ -48,7 +48,7 @@ export function connect(root, planner) {
         if (!room || room.dataset.copy) return;
         const guest = event.target.closest('[data-guest]');
         const regionHandle = event.target.closest('[data-region-handle]');
-        const start = { pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
+        const start = { planId: room.dataset.plan, pointer: event.pointerId, startX: event.clientX, startY: event.clientY };
         if (guest) {
             drag = { ...start, guest };
         } else if (regionHandle) {
@@ -123,7 +123,7 @@ export function connect(root, planner) {
             if (!cancelled) saveRegion(completed, completed.next);
         } else if (!cancelled) {
             const { type, node } = targetAt(event);
-            send('EndGuestDrag', Number(completed.guest.dataset.guest), type ?? 'invalid',
+            send('EndGuestDrag', completed.planId, Number(completed.guest.dataset.guest), type ?? 'invalid',
                 type === 'seat' ? Number(node.dataset.seatTable) : type === 'bar' ? Number(node.dataset.barSlot) : null,
                 type === 'seat' ? Number(node.dataset.seat) : null);
         }
@@ -143,7 +143,7 @@ export function connect(root, planner) {
         if (room && !suppressClick && !event.target.closest('[data-table]')) {
             const point = roomPoint(room, event);
             event.stopImmediatePropagation();
-            send('PlaceCopy', point.x, point.y);
+            send('PlaceCopy', room.dataset.plan, point.x, point.y);
         }
         if (suppressClick && event.detail > 0) {
             event.preventDefault();
@@ -152,7 +152,10 @@ export function connect(root, planner) {
         }
     }, { ...options, capture: true });
     root.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && root.querySelector('[data-room][data-copy]')) send('CancelCopy');
+        if (event.key === 'Escape') {
+            const copying = root.querySelector('[data-room][data-copy]');
+            if (copying) send('CancelCopy', copying.dataset.plan);
+        }
         const handle = event.target.closest('[data-region-handle]');
         const directions = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] };
         if (handle && directions[event.key]) {
