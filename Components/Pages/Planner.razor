@@ -494,7 +494,7 @@
                         <p class="form-error" role="alert">@dialogError</p>
                     }
                     <footer class="modal-actions">
-                        <button type="button" class="button subtle" disabled="@busy" @onclick="CloseDialog">Annuller</button>
+                        <button type="button" class="button subtle" disabled="@busy" @onclick="CloseDialog">@(dialog.Placement is null ? "Annuller" : "Behold uden plads")</button>
                         <button type="submit" class="button @(dialog.Destructive ? "destructive" : "primary")" disabled="@busy">@dialog.Action</button>
                     </footer>
                 </form>
