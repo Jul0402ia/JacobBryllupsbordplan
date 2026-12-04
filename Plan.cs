@@ -415,6 +415,12 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     public Task<SeatingPlan> SaveDanceFloorGeometry(int id, RoomRectangle position) => Change(async db =>
         (await FindDanceFloor(db, id)).SetGeometry(position));
 
+    public Task<SeatingPlan> RotateDanceFloor(int id) => Change(async db =>
+    {
+        var floor = await FindDanceFloor(db, id);
+        floor.SetGeometry(floor.Geometry with { Rotation = floor.Rotation + 5 });
+    });
+
     public Task<SeatingPlan> DeleteDanceFloor(int id) => Change(async db =>
         db.DanceFloors.Remove(await FindDanceFloor(db, id)));
 

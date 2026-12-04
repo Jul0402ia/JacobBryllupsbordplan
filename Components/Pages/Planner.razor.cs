@@ -344,6 +344,11 @@ public partial class Planner
         if (await Commit(Store.AddDanceFloor, ErrorNotice)) SelectDanceFloor(DanceFloors.Last().Id);
     }
 
+    private async Task RotateDanceFloor(DanceFloor floor)
+    {
+        if (await Commit(() => Store.RotateDanceFloor(floor.Id), ErrorNotice)) SelectDanceFloor(floor.Id);
+    }
+
     private void SelectDanceFloor(int id)
     {
         if (!ready || busy || copyTable is not null) return;
@@ -353,7 +358,7 @@ public partial class Planner
     }
 
     private void ConfirmDanceFloorDelete(DanceFloor floor) => Open(new(
-        "delete-floor", $"Slet dansegulv {floor.Id}?", "Slet dansegulv", floor.Id,
+        "delete-floor", "Slet dansegulv?", "Slet dansegulv", floor.Id,
         "Dansegulvet fjernes fra lokalet.", true));
 
     private void ConfirmGuestDelete(Guest guest) => Open(new("delete-guest", $"Slet {guest.Name}?", "Slet gæst", guest.Id,
