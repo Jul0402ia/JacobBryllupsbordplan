@@ -382,6 +382,12 @@ public partial class Planner
     {
         if (dialog is not Dialog current || busy) return;
         dialogError = null;
+        if (current.Placement is PlacementRequest placement)
+        {
+            await ResolvePlacement(placement, approved: true);
+            return;
+        }
+
         Func<Task<SeatingPlan>> change;
         switch (current.Kind)
         {
@@ -416,8 +422,8 @@ public partial class Planner
                     dialogError = "Vælg to forskellige gæster.";
                     return;
                 }
-                change = () => Store.Swap(swapFirst, swapSecond);
-                break;
+                await SwapGuests();
+                return;
             default: return;
         }
 
@@ -526,10 +532,82 @@ public partial class Planner
         noticeError = true;
     }
 
-    private async Task PlaceGuest(int guestId, int? tableId, int? seat)
+    private string DescribeConflict(Guest guest, IReadOnlyCollection<int> conflicts, int tableId)
     {
-        if (await Commit(() => Store.Place(guestId, tableId, seat), ErrorNotice))
-            selectedGuest = null;
+        var names = string.Join(", ", Guests.Where(other => conflicts.Contains(other.Id)).Select(GuestLabel));
+        return $"{GuestLabel(guest)} har en konflikt med {names} ved {TableName(tableId)}.";
+    }
+
+    private string DescribePlacement(Guest guest)
+        => guest.TableId is int tableId
+            ? $"{GuestLabel(guest)} sidder ved {TableName(tableId)}, stol {guest.Seat}."
+            : $"{GuestLabel(guest)} står under Ikke placeret.";
+
+    private async Task SwapGuests()
+    {
+        var firstBefore = Guests.SingleOrDefault(guest => guest.Id == swapFirst)?.TableId;
+        var secondBefore = Guests.SingleOrDefault(guest => guest.Id == swapSecond)?.TableId;
+        SwapResult? result = null;
+        if (!await Commit(async () => (result = await Store.Swap(swapFirst, swapSecond)).Plan,
+                message => dialogError = message)) return;
+        dialog = null;
+
+        var first = Guests.Single(guest => guest.Id == swapFirst);
+        var second = Guests.Single(guest => guest.Id == swapSecond);
+        var reasons = new List<string>();
+        if (result!.FirstConflicts.Length > 0 && secondBefore is int secondTable)
+            reasons.Add(DescribeConflict(first, result.FirstConflicts, secondTable));
+        if (result.SecondConflicts.Length > 0 && firstBefore is int firstTable)
+            reasons.Add(DescribeConflict(second, result.SecondConflicts, firstTable));
+        if (reasons.Count == 0) return;
+
+        reasons.Add(DescribePlacement(first));
+        reasons.Add(DescribePlacement(second));
+        notice = string.Join(" ", reasons);
+        noticeError = false;
+    }
+
+    private Task PlaceGuest(int guestId, int? tableId, int? seat) =>
+        tableId is int table && seat is int number
+            ? ResolvePlacement(new PlacementRequest(guestId, table, number))
+            : Unseat(guestId);
+
+    private async Task ResolvePlacement(PlacementRequest request, bool approved = false)
+    {
+        PlacementResult? result = null;
+        if (!await Commit(async () =>
+            (result = await Store.Place(request.GuestId, request.TableId, request.Seat, approved)).Plan,
+            message =>
+            {
+                if (approved) dialogError = message;
+                else ErrorNotice(message);
+            })) return;
+
+        if (approved) dialog = null;
+        selectedGuest = null;
+        var guest = Guests.Single(person => person.Id == request.GuestId);
+        if (result!.ConflictingGuestIds.Length == 0 && !approved) return;
+
+        var reason = result.ConflictingGuestIds.Length == 0 ? "" : DescribeConflict(guest, result.ConflictingGuestIds, request.TableId);
+        if (guest.TableId is not null)
+        {
+            var action = result.CreatedTable ? "Det rektangulære bord med 6 pladser er oprettet." : reason;
+            notice = $"{action} {DescribePlacement(guest)}".Trim();
+            noticeError = false;
+            return;
+        }
+
+        var explanation = $"{reason} Der er ingen ledig plads ved de eksisterende borde, hvor {GuestLabel(guest)} kan sidde uden konflikt. {DescribePlacement(guest)}".Trim();
+        if (result.CanCreateTable && !approved)
+        {
+            Open(new("conflict-placement", "Opret et nyt bord?", "Opret bord og placér gæst",
+                Description: $"{explanation} Vil du oprette et rektangulært bord med 6 pladser og placere gæsten der?",
+                Placement: request));
+        }
+        else
+        {
+            ErrorNotice($"{explanation} Der er allerede 20 borde i lokalet.");
+        }
     }
 
     private async Task ClickBar(int barId, Guest? guest)
@@ -550,7 +628,10 @@ public partial class Planner
             selectedGuest = null;
     }
 
-    private Task Unseat(int guestId) => PlaceGuest(guestId, null, null);
+    private async Task Unseat(int guestId)
+    {
+        if (await Commit(() => Store.Unseat(guestId), ErrorNotice)) selectedGuest = null;
+    }
 
     [JSInvokable]
     public Task EndGuestDrag(string planId, int id, string target, int? table, int? seat) => InvokeAsync(async () =>
@@ -580,5 +661,7 @@ public partial class Planner
     });
 
     private sealed record GuestGroup(string Label, bool Placed, List<Guest> Guests);
-    private sealed record Dialog(string Kind, string Title, string Action, int? Id = null, string? Description = null, bool Destructive = false);
+    private sealed record PlacementRequest(int GuestId, int TableId, int Seat);
+    private sealed record Dialog(string Kind, string Title, string Action, int? Id = null, string? Description = null,
+        bool Destructive = false, PlacementRequest? Placement = null);
 }
