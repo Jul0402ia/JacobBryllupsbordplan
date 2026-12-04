@@ -39,7 +39,7 @@ public partial class Planner
 
     private List<string> editNeeds = [];
     private string editNeedDraft = "";
-    private bool unplacedOnly;
+    private bool unplacedOnly, editGuestUnseated;
 
     private static string NeedsLabel(Guest guest) => string.Join(", ", guest.Needs);
     private IEnumerable<string> TableNeeds(int id) => Guests
@@ -329,6 +329,7 @@ public partial class Planner
         editNeeds = [.. guest.Needs];
         editConflicts = ConflictingGuests(guest.Id).Select(other => other.Id).ToList();
         editNeedDraft = "";
+        editGuestUnseated = false;
         Open(new("guest", $"Rediger {GuestLabel(guest)}", "Gem gæst", guest.Id));
     }
 
@@ -503,10 +504,10 @@ public partial class Planner
     private async Task ClickSeat(int table, int seat, Guest? guest)
     {
         if (!ready || busy || copyTable is not null) return;
-        if (guest is not null)
-            EditGuest(guest);
-        else if (selectedGuest is int id)
+        if (selectedGuest is int id && id != guest?.Id)
             await PlaceGuest(id, table, seat);
+        else if (guest is not null)
+            EditGuest(guest);
     }
 
     private Task SeatKey(KeyboardEventArgs args, int table, int seat, Guest? guest)
@@ -553,8 +554,7 @@ public partial class Planner
 
         reasons.Add(DescribePlacement(first));
         reasons.Add(DescribePlacement(second));
-        notice = string.Join(" ", reasons);
-        noticeError = false;
+        ShowPlacementMessage("Byttet kunne ikke gennemføres som valgt", string.Join(" ", reasons));
     }
 
     private Task PlaceGuest(int guestId, int? tableId, int? seat) =>
@@ -574,16 +574,30 @@ public partial class Planner
             })) return;
 
         if (approved) dialog = null;
+        if (result!.RejectedOccupiedSeat)
+        {
+            ShowPlacementMessage("Stolen er optaget",
+                $"Stol {request.Seat} ved {TableName(request.TableId)} er optaget. Vælg en ledig stol.");
+            return;
+        }
+
         selectedGuest = null;
         var guest = Guests.Single(person => person.Id == request.GuestId);
-        if (result!.ConflictingGuestIds.Length == 0 && !approved && guest.TableId is not null) return;
+        if (result.ConflictingGuestIds.Length == 0 && !approved && guest.TableId is not null) return;
 
         var reason = result.ConflictingGuestIds.Length == 0 ? "" : DescribeConflict(guest, result.ConflictingGuestIds, request.TableId);
         if (guest.TableId is not null)
         {
-            var action = result.CreatedTable ? "Det rektangulære bord med 6 pladser er oprettet." : reason;
-            notice = $"{action} {DescribePlacement(guest)}".Trim();
-            noticeError = false;
+            if (approved)
+            {
+                var action = result.CreatedTable ? "Det rektangulære bord med 6 pladser er oprettet." : reason;
+                notice = $"{action} {DescribePlacement(guest)}".Trim();
+                noticeError = false;
+            }
+            else
+            {
+                ShowPlacementMessage("Gæsten kan ikke sidde ved det valgte bord", $"{reason} {DescribePlacement(guest)}");
+            }
             return;
         }
 
@@ -592,17 +606,19 @@ public partial class Planner
         if (reason.Length == 0 && !approved) reason = $"Stolen ved {TableName(request.TableId)} er optaget.";
         var explanation = $"{reason} Der er ingen ledig plads ved de eksisterende borde, hvor {GuestLabel(guest)} kan sidde. {DescribePlacement(guest)}".Trim();
         if (!result.CanCreateTable) explanation += " Der er allerede 20 borde i lokalet.";
-        Open(new("conflict-placement", "Gæsten kunne ikke placeres", "Opret bord og placér gæst",
-            Description: explanation, Placement: result.CanCreateTable ? request : null));
+        ShowPlacementMessage("Gæsten kunne ikke placeres", explanation, result.CanCreateTable ? request : null);
     }
+
+    private void ShowPlacementMessage(string title, string description, PlacementRequest? request = null)
+        => Open(new("conflict-placement", title, "Opret bord og placér gæst", Description: description, Placement: request));
 
     private async Task ClickBar(int barId, Guest? guest)
     {
-        if (copyTable is not null) return;
+        if (!ready || busy || copyTable is not null) return;
         if (selectedGuest is int id && id != guest?.Id)
             await PlaceBartender(id, barId);
         else if (guest is not null)
-            SelectGuest(guest.Id);
+            EditGuest(guest);
     }
 
     private Task BarKey(KeyboardEventArgs args, int barId, Guest? guest)
@@ -612,6 +628,16 @@ public partial class Planner
     {
         if (await Commit(() => Store.PlaceBartender(guestId, barId), ErrorNotice))
             selectedGuest = null;
+    }
+
+    private async Task UnseatEditedGuest(int guestId)
+    {
+        dialogError = null;
+        if (!await Commit(() => Store.Unseat(guestId), message => dialogError = message)) return;
+        selectedGuest = null;
+        showTables = false;
+        query = "";
+        editGuestUnseated = true;
     }
 
     private async Task Unseat(int guestId)

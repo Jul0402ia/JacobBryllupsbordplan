@@ -242,7 +242,7 @@
                             <button class="button subtle" disabled="@busy" @onclick="() => EditTable(active)"><Icon Name="edit" /> Rediger bord</button>
                             <button class="button subtle" disabled="@busy" @onclick="() => ResetTableSize(active.Id)"><Icon Name="rotate" /> Startstørrelse</button>
                             <button class="button subtle" aria-pressed="@(copyTable is not null)" disabled="@(busy || Tables.Count >= 20)" @onclick="StartCopy"><Icon Name="copy" /> Kopiér bord</button>
-                            <button class="button subtle danger-text" data-delete-selected-table aria-keyshortcuts="Delete" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
+                            <button class="button subtle danger-text" data-delete-selected-table aria-keyshortcuts="Backspace" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
                             <button class="icon-button" title="Fravælg bord" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
@@ -417,7 +417,7 @@
 
     @if (dialog is not null)
     {
-        <dialog class="modal @(dialog.Kind == "conflict-placement" ? "placement-dialog" : "")" aria-modal="true"
+        <dialog @key="dialog.Kind" class="modal @(dialog.Kind == "conflict-placement" ? "placement-dialog" : "")" aria-modal="true"
                 aria-labelledby="dialog-title" aria-describedby="@(dialog.Kind == "conflict-placement" ? "placement-reason" : null)"
                 data-dialog="true" @onkeydown="DialogKey">
             <div class="modal-panel" role="document">
@@ -449,6 +449,14 @@
                                     }
                                 </div>
                             </fieldset>
+                            @if (dialog.Id is int guestId && Guests.Any(guest => guest.Id == guestId && guest.HasPlacement))
+                            {
+                                <button type="button" class="button subtle" disabled="@busy" @onclick="() => UnseatEditedGuest(guestId)">Flyt til Ikke placeret</button>
+                            }
+                            else if (editGuestUnseated)
+                            {
+                                <p class="dialog-description" role="status">Gæsten står nu under Ikke placeret.</p>
+                            }
                         }
                         @if (dialog.Kind == "table")
                         {
