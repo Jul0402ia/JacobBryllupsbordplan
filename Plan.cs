@@ -538,6 +538,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 return;
             }
 
+            if (!approveNewTable && conflicts.Length > 0 && guest.HasPlacement) return;
+
             var blockedTables = conflictingOccupants.Select(other => other.TableId).ToHashSet();
             var tables = await db.Tables.ToListAsync();
             hasAvailableSeat = tables.Any(table => table.Capacity > 0 && !blockedTables.Contains(table.Id) &&
@@ -584,18 +586,13 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             var firstPlace = (TableId: firstTableId, Seat: firstSeat);
             var secondPlace = (TableId: secondTableId, Seat: secondSeat);
             firstConflicts = await ConflictingGuests(db, firstId)
-                .Where(other => other.Id != secondId && other.TableId == secondTableId)
+                .Where(other => other.TableId == secondTableId)
                 .OrderBy(other => other.Id).Select(other => other.Id).ToArrayAsync();
             secondConflicts = await ConflictingGuests(db, secondId)
-                .Where(other => other.Id != firstId && other.TableId == firstTableId)
+                .Where(other => other.TableId == firstTableId)
                 .OrderBy(other => other.Id).Select(other => other.Id).ToArrayAsync();
 
-            if (firstConflicts.Length > 0 || secondConflicts.Length > 0)
-            {
-                if (firstConflicts.Length > 0) SetSeat(first, null, null);
-                if (secondConflicts.Length > 0) SetSeat(second, null, null);
-                return;
-            }
+            if (firstConflicts.Length > 0 || secondConflicts.Length > 0) return;
 
             SetSeat(first, null, null);
             SetSeat(second, null, null);
