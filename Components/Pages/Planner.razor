@@ -233,7 +233,8 @@
                     @if (ActiveDanceFloor is DanceFloor activeFloor)
                     {
                         <div class="table-toolbar" aria-label="Værktøjer til valgt dansegulv">
-                            <strong>Dansegulv @activeFloor.Id</strong>
+                            <strong>Dansegulv</strong>
+                            <button type="button" class="button subtle" disabled="@busy" @onclick="() => RotateDanceFloor(activeFloor)"><Icon Name="rotate" /> Drej 5°</button>
                             <button type="button" class="button subtle danger-text" data-delete-selected-region aria-keyshortcuts="Backspace" disabled="@busy" @onclick="() => ConfirmDanceFloorDelete(activeFloor)"><Icon Name="trash" /> Slet dansegulv</button>
                             <button type="button" class="icon-button" title="Fravælg dansegulv" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
@@ -255,9 +256,9 @@
                                 <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
                                 @foreach (var floor in DanceFloors)
                                 {
-                                    <RoomRegion @key="(typeof(DanceFloor), floor.Id)" Label="@($"Dansegulv {floor.Id}")" DanceFloorId="floor.Id"
+                                    <RoomRegion @key="(typeof(DanceFloor), floor.Id)" Label="Dansegulv" DanceFloorId="floor.Id"
                                                 Limits="Room.DanceLimits" Geometry="floor.Geometry" Selected="@(selectedDanceFloor == floor.Id)"
-                                                ShowHandles="@(copyTable is null)" OnSelect="() => SelectDanceFloor(floor.Id)" />
+                                                ShowHandles="@(copyTable is null)" OnSelect="() => SelectDanceFloor(floor.Id)" OnRotate="() => RotateDanceFloor(floor)" />
                                 }
                                 <g class="room-entrance" role="img" aria-label="Indgang med to åbne døre" transform="@($"translate({Room.Width / 2} {Room.Height})")">
                                     <rect class="entrance-stone" x="-51" y="-9" width="102" height="9" rx="1" />

@@ -88,7 +88,7 @@ export function connect(root, planner) {
                 // Keep the first meaningful direction until the pointer is released.
                 drag.rotationGesture = along > across;
             }
-            drag.next = drag.rotationGesture
+            drag.next = drag.direction === 'rotate' || drag.rotationGesture
                 ? turnRegion(drag, dragAngle(drag, point, x, y, angle))
                 : measureRegion(drag, dx, dy);
             drag.region.classList.toggle('size-latched', Boolean(drag.sizeLatched));
@@ -191,7 +191,9 @@ export function connect(root, planner) {
             if (room.dataset.copy) return;
             const geometry = regionDrag(handle, room);
             const [dx, dy] = directions[event.key];
-            if (geometry.isSide && event.shiftKey && dx) {
+            if (geometry.direction === 'rotate') {
+                if (dx) saveRegion(geometry, turnRegion(geometry, geometry.original.angle + Math.sign(dx) * 5));
+            } else if (geometry.isSide && event.shiftKey && dx) {
                 saveRegion(geometry, turnRegion(geometry, geometry.original.angle + Math.sign(dx) * 5));
             } else {
                 saveRegion(geometry, measureRegion(geometry, dx, dy));

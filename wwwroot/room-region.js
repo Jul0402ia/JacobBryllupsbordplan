@@ -141,7 +141,8 @@ export function drawRegion(region, { x, y, width, height, angle }) {
     label.setAttribute('transform', `translate(0 ${height * Number(label.dataset.labelOffset)}) rotate(${-angle})`);
     region.querySelector('[data-bar-slot]')?.setAttribute('transform', `translate(0 ${height * .16}) rotate(${-angle})`);
     for (const handle of region.querySelectorAll('[data-hx]')) {
-        handle.setAttribute('transform', `translate(${width * Number(handle.dataset.markX)} ${height * Number(handle.dataset.markY)})`);
+        const markY = height * Number(handle.dataset.markY) + Number(handle.dataset.offsetY ?? 0);
+        handle.setAttribute('transform', `translate(${width * Number(handle.dataset.markX)} ${markY})`);
     }
     for (const seat of region.querySelectorAll('[data-seat]')) {
         const x = width * Number(seat.dataset.chairRx);
