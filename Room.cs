@@ -142,13 +142,13 @@ public static class Room
             (table.TableWidth, table.TableHeight) = (rectangle.Width, rectangle.Height);
     }
 
-    public static (double X, double Y) NewPosition(List<WeddingTable> tables)
+    public static (double X, double Y) NewPosition(IReadOnlyCollection<(double X, double Y)> positions)
     {
         var points = from y in new[] { 85, 220, 360, 495 }
                      from x in new[] { 90, 255, 420, 580, 745, 910 }
                      select (X: (double)x, Y: (double)y);
-        return points.OrderByDescending(point => tables.Count == 0
+        return points.OrderByDescending(point => positions.Count == 0
             ? 0
-            : tables.Min(table => Math.Pow(point.X - table.X, 2) + Math.Pow(point.Y - table.Y, 2))).First();
+            : positions.Min(position => Math.Pow(point.X - position.X, 2) + Math.Pow(point.Y - position.Y, 2))).First();
     }
 }

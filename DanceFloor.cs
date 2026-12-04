@@ -5,12 +5,24 @@ public sealed class DanceFloor
     public const int MinimumWidth = 80;
     public const int MinimumHeight = 60;
 
-    public int Id { get; set; } = 1;
+    public int Id { get; set; }
     public double X { get; set; } = 400;
     public double Y { get; set; } = 125;
     public double Width { get; set; } = 200;
     public double Rotation { get; set; }
     public double Height { get; set; } = 110;
+
+    public RoomRectangle Geometry => new(X + Width / 2, Y + Height / 2, Width, Height, Rotation);
+
+    public void SetGeometry(RoomRectangle position)
+    {
+        var fit = position.Fit(Room.DanceLimits);
+        X = fit.X - fit.Width / 2;
+        Y = fit.Y - fit.Height / 2;
+        Width = fit.Width;
+        Height = fit.Height;
+        Rotation = fit.Rotation;
+    }
 }
 
 
