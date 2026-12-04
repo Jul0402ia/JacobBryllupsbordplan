@@ -131,8 +131,6 @@
                                 </select>
                             </label>
                             <label class="bartender-choice"><input type="checkbox" @bind="newBartender" disabled="@(!ready || busy)" /> Bartender</label>
-                            <NeedEditor Needs="newNeeds" Catalog="plan.SpecialNeeds" @bind-Draft="newNeedDraft" Disabled="@(!ready || busy)" />
-                            <ConflictEditor Choices="ConflictChoices()" Selected="newConflicts" Disabled="@(!ready || busy)" />
                         </form>
                         @if (guestError is not null)
                         {
@@ -146,12 +144,16 @@
                                 <button type="button" class="icon-button" title="Ryd søgning" @onclick='() => query = ""'><Icon Name="close" /></button>
                             }
                         </div>
+                        <div class="guest-filters" role="group" aria-label="Vis gæster">
+                            <button type="button" class="button subtle" aria-pressed="@(!unplacedOnly)" @onclick="() => unplacedOnly = false">Alle <span>@Guests.Count</span></button>
+                            <button type="button" class="button subtle" aria-pressed="@unplacedOnly" @onclick="() => unplacedOnly = true">Ikke placeret <span>@Unplaced</span></button>
+                        </div>
                     </div>
                     <div class="rows guest-rows">
                         @foreach (var section in GuestGroups())
                         {
-                            <div class="guest-group" data-unseat="@(!section.Placed ? "true" : null)">
-                                <div class="group-label"><span class="group-dot @(section.Placed ? "placed" : "")"></span>@section.Label <b>@section.Guests.Count</b></div>
+                            <div class="guest-group @(!section.Placed ? "unplaced-group" : "")" data-unseat="@(!section.Placed ? "true" : null)">
+                                <h3 class="group-label"><span class="group-dot @(section.Placed ? "placed" : "")" aria-hidden="true"></span>@section.Label <b>@section.Guests.Count</b></h3>
                                 @foreach (var guest in section.Guests)
                                 {
                                     <div class="list-row @(selectedGuest == guest.Id ? "selected" : "")" @key="guest.Id">
@@ -201,7 +203,7 @@
                                         }
                                         else
                                         {
-                                            <small>@(query.Length > 0 ? "Ingen match her." : "Slip en gæst her for at frigive stolen.")</small>
+                                            <small>@(query.Length > 0 ? "Ingen match her." : "Alle gæster har en plads. Slip en gæst her for at frigive pladsen.")</small>
                                         }
                                     </div>
                                 }
@@ -240,7 +242,7 @@
                             <button class="button subtle" disabled="@busy" @onclick="() => EditTable(active)"><Icon Name="edit" /> Rediger bord</button>
                             <button class="button subtle" disabled="@busy" @onclick="() => ResetTableSize(active.Id)"><Icon Name="rotate" /> Startstørrelse</button>
                             <button class="button subtle" aria-pressed="@(copyTable is not null)" disabled="@(busy || Tables.Count >= 20)" @onclick="StartCopy"><Icon Name="copy" /> Kopiér bord</button>
-                            <button class="button subtle danger-text" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
+                            <button class="button subtle danger-text" data-delete-selected-table aria-keyshortcuts="Delete" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
                             <button class="icon-button" title="Fravælg bord" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
@@ -320,6 +322,7 @@
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
                                                 var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
                                                 if (guest?.Needs.Count > 0) label += $" · Særlige behov: {NeedsLabel(guest)}";
+                                                if (guest is not null) label += " · Rediger gæst";
                                                 <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(Room.ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.ChairScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.ChairScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
                                                     <title>@label</title>
                                                     <g class="chair-frame" transform="@($"rotate({N(Room.ChairFacing(table.Shape, ratio) + table.Rotation)})")">
@@ -414,7 +417,9 @@
 
     @if (dialog is not null)
     {
-        <dialog class="modal" aria-modal="true" aria-labelledby="dialog-title" data-dialog="true" @onkeydown="DialogKey">
+        <dialog class="modal @(dialog.Kind == "conflict-placement" ? "placement-dialog" : "")" aria-modal="true"
+                aria-labelledby="dialog-title" aria-describedby="@(dialog.Kind == "conflict-placement" ? "placement-reason" : null)"
+                data-dialog="true" @onkeydown="DialogKey">
             <div class="modal-panel" role="document">
                 <header class="modal-head"><h2 id="dialog-title">@dialog.Title</h2><button class="icon-button" type="button" title="Luk" disabled="@busy" @onclick="CloseDialog"><Icon Name="close" /></button></header>
                 <form @onsubmit="SubmitDialog" @onsubmit:preventDefault>
@@ -485,6 +490,14 @@
                         <label class="field">Første gæst <select @bind="swapFirst"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@GuestLabel(guest) · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
                         <label class="field">Anden gæst <select @bind="swapSecond"><option value="0">Vælg gæst</option>@foreach (var guest in PlacedGuests) { <option value="@guest.Id">@GuestLabel(guest) · @TableName(guest.TableId!.Value) · Stol @guest.Seat</option> }</select></label>
                     }
+                    else if (dialog.Kind == "conflict-placement")
+                    {
+                        <p id="placement-reason" class="dialog-description">@dialog.Description</p>
+                        @if (dialog.Placement is not null)
+                        {
+                            <p class="dialog-description">Du kan oprette et <strong>rektangulært bord med 6 pladser</strong> og placere gæsten der.</p>
+                        }
+                    }
                     else
                     {
                         <p class="dialog-description">@dialog.Description</p>
@@ -494,8 +507,19 @@
                         <p class="form-error" role="alert">@dialogError</p>
                     }
                     <footer class="modal-actions">
-                        <button type="button" class="button subtle" disabled="@busy" @onclick="CloseDialog">@(dialog.Placement is null ? "Annuller" : "Behold uden plads")</button>
-                        <button type="submit" class="button @(dialog.Destructive ? "destructive" : "primary")" disabled="@busy">@dialog.Action</button>
+                        @if (dialog.Kind == "conflict-placement")
+                        {
+                            <button type="button" class="button @(dialog.Placement is null ? "primary" : "subtle")" autofocus disabled="@busy" @onclick="CloseDialog">OK</button>
+                            @if (dialog.Placement is not null)
+                            {
+                                <button type="submit" class="button primary" disabled="@busy">@dialog.Action</button>
+                            }
+                        }
+                        else
+                        {
+                            <button type="button" class="button subtle" disabled="@busy" @onclick="CloseDialog">Annuller</button>
+                            <button type="submit" class="button @(dialog.Destructive ? "destructive" : "primary")" disabled="@busy">@dialog.Action</button>
+                        }
                     </footer>
                 </form>
             </div>
