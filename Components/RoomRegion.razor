@@ -1,5 +1,5 @@
 <g class="room-region @RegionClass @(Selected ? "region-selected" : "")"
-   data-region="true" data-table="@TableId" data-x="@N(Geometry.X)" data-y="@N(Geometry.Y)"
+   data-region="true" data-table="@TableId" data-dance-floor="@DanceFloorId" data-x="@N(Geometry.X)" data-y="@N(Geometry.Y)"
    data-width="@N(Geometry.Width)" data-height="@N(Geometry.Height)" data-angle="@N(Geometry.Rotation)"
    data-start-width="@(StartingSize is { } start ? N(start.Width) : null)" data-start-height="@(StartingSize is { } startHeight ? N(startHeight.Height) : null)"
    data-min-width="@N(Limits.MinWidth)" data-min-height="@N(Limits.MinHeight)"
@@ -123,6 +123,7 @@
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public string? Subtitle { get; set; }
     [Parameter] public int? TableId { get; set; }
+    [Parameter] public int? DanceFloorId { get; set; }
     [Parameter] public Shape? TableShape { get; set; }
     [Parameter] public WeddingTable? SeatingTable { get; set; }
     [Parameter] public bool Selected { get; set; }

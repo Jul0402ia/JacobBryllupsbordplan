@@ -26,8 +26,9 @@ export function connect(root, planner) {
 
     function saveRegion(drag, position) {
         const tableId = Number(drag.region.dataset.table) || null;
+        const floorId = Number(drag.region.dataset.danceFloor) || null;
         const { x, y, width, height, angle } = position;
-        send('EndRegionDrag', drag.room.dataset.plan, tableId, x, y, width, height, angle);
+        send('EndRegionDrag', drag.room.dataset.plan, tableId, floorId, x, y, width, height, angle);
     }
 
     function pointerAngle(point, x, y) {

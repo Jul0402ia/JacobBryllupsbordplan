@@ -104,7 +104,7 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
     }
 }
 
-public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor, List<SpecialNeed> SpecialNeeds, List<GuestConflict> GuestConflicts);
+public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, List<DanceFloor> DanceFloors, List<SpecialNeed> SpecialNeeds, List<GuestConflict> GuestConflicts);
 
 public sealed record PlacementResult(SeatingPlan Plan, int[] ConflictingGuestIds, bool CreatedTable, bool CanCreateTable, bool HasAvailableSeat);
 
@@ -152,7 +152,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         if (retired) throw new PlanException("Bordplanen er blevet slettet. Vælg en anden bordplan.");
         if (initialized) return;
-        await db.Database.EnsureCreatedAsync();
+        var newDatabase = await db.Database.EnsureCreatedAsync();
         await db.Database.OpenConnectionAsync();
         try
         {
@@ -211,6 +211,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
+            await UpgradeDanceFloors(db, newDatabase);
             await UpdateStandardTableSizes(db);
             await transaction.CommitAsync();
             initialized = true;
@@ -220,6 +221,27 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             try { await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON"); }
             finally { await db.Database.CloseConnectionAsync(); }
         }
+    }
+
+    private static async Task UpgradeDanceFloors(PlanDb db, bool newDatabase)
+    {
+        var version = await db.Database.SqlQueryRaw<int>("SELECT user_version AS Value FROM pragma_user_version").SingleAsync();
+        if (version >= 1) return;
+        if (!newDatabase)
+        {
+            // Reserve IDs permanently so a delayed move cannot affect a newly added floor.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE "DanceFloors_New" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "X" REAL NOT NULL, "Y" REAL NOT NULL,
+                    "Width" REAL NOT NULL, "Height" REAL NOT NULL, "Rotation" REAL NOT NULL);
+                INSERT INTO "DanceFloors_New" ("Id", "X", "Y", "Width", "Height", "Rotation")
+                    SELECT "Id", "X", "Y", "Width", "Height", "Rotation" FROM "DanceFloors";
+                DROP TABLE "DanceFloors";
+                ALTER TABLE "DanceFloors_New" RENAME TO "DanceFloors";
+                """);
+            if (!await db.DanceFloors.AnyAsync()) db.DanceFloors.Add(new DanceFloor());
+        }
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1");
     }
 
     private static async Task UpdateStandardTableSizes(PlanDb db)
@@ -284,7 +306,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     private static async Task<SeatingPlan> Read(PlanDb db) => new(
         await db.Tables.AsNoTracking().OrderBy(table => table.Id).ToListAsync(),
         await db.Guests.AsNoTracking().OrderBy(guest => guest.Id).ToListAsync(),
-        await db.DanceFloors.AsNoTracking().SingleOrDefaultAsync() ?? new DanceFloor(),
+        await db.DanceFloors.AsNoTracking().OrderBy(floor => floor.Id).ToListAsync(),
         await db.SpecialNeeds.AsNoTracking().ToListAsync(),
         await db.GuestConflicts.AsNoTracking().ToListAsync());
 
@@ -363,7 +385,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     {
         var tables = await db.Tables.ToListAsync();
         if (tables.Count >= MaximumTables) throw new PlanException("Der kan højst være 20 borde i lokalet.");
-        var position = Room.NewPosition(tables);
+        var position = Room.NewPosition(tables.Select(table => (table.X, table.Y)).ToList());
         var table = new WeddingTable
         {
             X = position.X, Y = position.Y, NameKey = Guid.NewGuid().ToString("N"), UseCurrentChairLayout = true
@@ -372,28 +394,32 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         return table;
     }
 
-    public Task<SeatingPlan> SaveRegion(int? tableId, RoomRectangle position) => Change(async db =>
-    {
-        if (tableId is int id)
-        {
-            var table = await FindTable(db, id);
-            ApplyTableGeometry(table, position);
-            return;
-        }
+    public Task<SeatingPlan> SaveTableGeometry(int id, RoomRectangle position) => Change(async db =>
+        ApplyTableGeometry(await FindTable(db, id), position));
 
-        var floor = await db.DanceFloors.SingleOrDefaultAsync();
-        if (floor is null)
+    public Task<SeatingPlan> AddDanceFloor() => Change(async db =>
+    {
+        var floor = new DanceFloor();
+        var positions = await db.Tables.Select(table => new { table.X, table.Y }).ToListAsync();
+        var existing = await db.DanceFloors.ToListAsync();
+        var centers = positions.Select(table => (table.X, table.Y))
+            .Concat(existing.Select(item => (item.Geometry.X, item.Geometry.Y))).ToList();
+        if (centers.Count > 0)
         {
-            floor = new DanceFloor();
-            db.DanceFloors.Add(floor);
+            var (x, y) = Room.NewPosition(centers);
+            floor.SetGeometry(floor.Geometry with { X = x, Y = y });
         }
-        var fit = position.Fit(Room.DanceLimits);
-        floor.X = fit.X - fit.Width / 2;
-        floor.Y = fit.Y - fit.Height / 2;
-        floor.Width = fit.Width;
-        floor.Height = fit.Height;
-        floor.Rotation = fit.Rotation;
+        db.DanceFloors.Add(floor);
     });
+
+    public Task<SeatingPlan> SaveDanceFloorGeometry(int id, RoomRectangle position) => Change(async db =>
+        (await FindDanceFloor(db, id)).SetGeometry(position));
+
+    public Task<SeatingPlan> DeleteDanceFloor(int id) => Change(async db =>
+        db.DanceFloors.Remove(await FindDanceFloor(db, id)));
+
+    private static async Task<DanceFloor> FindDanceFloor(PlanDb db, int id)
+        => await db.DanceFloors.FindAsync(id) ?? throw new PlanException("Dansegulvet findes ikke længere.");
 
     public Task<SeatingPlan> ResetTableSize(int id) => Change(async db =>
     {

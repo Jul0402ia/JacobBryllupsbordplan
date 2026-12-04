@@ -8,7 +8,7 @@ namespace JacobBryllupsbordplan.Components.Pages;
 public partial class Planner
 {
     private static readonly CultureInfo Danish = CultureInfo.GetCultureInfo("da-DK");
-    private static SeatingPlan EmptyPlan() => new([], [], new DanceFloor(), [], []);
+    private static SeatingPlan EmptyPlan() => new([], [], [], [], []);
     private SeatingPlan plan = EmptyPlan();
     private PlanEntry[] planEntries = [];
     private PlanEntry? activePlan;
@@ -52,11 +52,10 @@ public partial class Planner
     private WeddingRole editRole;
     private HashSet<string> duplicateNames = [];
     private bool showGuestNames = true;
-    private DanceFloor Floor => plan.DanceFloor;
-    private static readonly DanceFloor DefaultFloor = new();
-    private bool CanReset => Tables.Count > 0 || Guests.Count > 0 ||
-        Floor.X != DefaultFloor.X || Floor.Y != DefaultFloor.Y ||
-        Floor.Width != DefaultFloor.Width || Floor.Height != DefaultFloor.Height || Floor.Rotation != 0;
+    private List<DanceFloor> DanceFloors => plan.DanceFloors;
+    private int? selectedDanceFloor;
+    private DanceFloor? ActiveDanceFloor => DanceFloors.FirstOrDefault(floor => floor.Id == selectedDanceFloor);
+    private bool CanReset => Tables.Count > 0 || Guests.Count > 0 || DanceFloors.Count > 0;
     private WeddingTable? ActiveTable => Tables.FirstOrDefault(table => table.Id == activeTable);
     private string guestName = "", query = "", editName = "", editCapacity = "8";
     private string? guestError, dialogError, notice;
@@ -196,7 +195,12 @@ public partial class Planner
         Seats = Guests.Where(guest => guest.TableId is not null && guest.Seat is not null)
             .ToDictionary(guest => (guest.TableId!.Value, guest.Seat!.Value));
         if (!Guests.Any(guest => guest.Id == selectedGuest)) selectedGuest = null;
-        if (ActiveTable is null) ClearTable();
+        if (ActiveTable is null)
+        {
+            activeTable = null;
+            copyTable = null;
+        }
+        if (ActiveDanceFloor is null) selectedDanceFloor = null;
     }
 
     private async Task<bool> Commit(Func<Task<SeatingPlan>> change, Action<string> error)
@@ -335,6 +339,23 @@ public partial class Planner
         Open(new("guest", $"Rediger {GuestLabel(guest)}", "Gem gæst", guest.Id));
     }
 
+    private async Task AddDanceFloor()
+    {
+        if (await Commit(Store.AddDanceFloor, ErrorNotice)) SelectDanceFloor(DanceFloors.Last().Id);
+    }
+
+    private void SelectDanceFloor(int id)
+    {
+        if (!ready || busy || copyTable is not null) return;
+        ClearTable();
+        selectedGuest = null;
+        selectedDanceFloor = id;
+    }
+
+    private void ConfirmDanceFloorDelete(DanceFloor floor) => Open(new(
+        "delete-floor", $"Slet dansegulv {floor.Id}?", "Slet dansegulv", floor.Id,
+        "Dansegulvet fjernes fra lokalet.", true));
+
     private void ConfirmGuestDelete(Guest guest) => Open(new("delete-guest", $"Slet {guest.Name}?", "Slet gæst", guest.Id,
         guest.HasPlacement ? "Gæsten fjernes permanent fra gæstelisten, og pladsen bliver ledig." : "Gæsten fjernes permanent fra gæstelisten.", true));
 
@@ -347,7 +368,7 @@ public partial class Planner
     }
 
     private void ConfirmReset() => Open(new("reset", "Nulstil bordplanen?", "Slet hele bordplanen", Description:
-        "Alle borde, gæster og placeringer slettes permanent. Dansegulvet får sin oprindelige størrelse og placering.", Destructive: true));
+        "Alle borde, gæster og placeringer slettes permanent. Dansegulve fjernes fra lokalet.", Destructive: true));
 
     private void OpenSwap()
     {
@@ -408,6 +429,7 @@ public partial class Planner
                 }
                 change = () => Store.SaveGuest(current.Id, editName, editGender, editRole, editBartender, editNeeds, editConflicts);
                 break;
+            case "delete-floor": change = () => Store.DeleteDanceFloor(current.Id!.Value); break;
             case "delete-table": change = () => Store.DeleteTable(current.Id!.Value); break;
             case "delete-guest": change = () => Store.DeleteGuest(current.Id!.Value); break;
             case "reset": change = Store.Reset; break;
@@ -442,12 +464,14 @@ public partial class Planner
         if (!ready || busy || copyTable is not null) return;
         selectedGuest = null;
         activeTable = id;
+        selectedDanceFloor = null;
     }
 
     private void ClearTable()
     {
         activeTable = null;
         copyTable = null;
+        selectedDanceFloor = null;
     }
 
     private void StartCopy()
@@ -462,8 +486,13 @@ public partial class Planner
     }
 
     [JSInvokable]
-    public Task EndRegionDrag(string planId, int? tableId, double x, double y, double width, double height, double rotation)
-        => DragChange(() => Store.SaveRegion(tableId, new RoomRectangle(x, y, width, height, rotation)), planId);
+    public Task EndRegionDrag(string planId, int? tableId, int? floorId, double x, double y, double width, double height, double rotation)
+    {
+        var position = new RoomRectangle(x, y, width, height, rotation);
+        if (tableId is int table) return DragChange(() => Store.SaveTableGeometry(table, position), planId);
+        if (floorId is int floor) return DragChange(() => Store.SaveDanceFloorGeometry(floor, position), planId);
+        return Task.CompletedTask;
+    }
 
     [JSInvokable]
     public Task PlaceCopy(string planId, double x, double y) => InvokeAsync(async () =>
