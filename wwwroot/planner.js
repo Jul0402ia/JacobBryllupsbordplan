@@ -169,7 +169,10 @@ export function connect(root, planner) {
         if (target instanceof Element &&
             (target.closest('input, textarea, select') || target.isContentEditable)) return;
 
-        const deleteButton = root.querySelector('[data-delete-selected-table]:enabled');
+        const focusedRegion = target instanceof Element ? target.closest('[data-region]') : null;
+        if (focusedRegion && !focusedRegion.classList.contains('region-selected')) return;
+
+        const deleteButton = root.querySelector('[data-delete-selected-region]:enabled');
         if (deleteButton) {
             event.preventDefault();
             deleteButton.click();

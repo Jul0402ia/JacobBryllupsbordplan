@@ -226,7 +226,7 @@
                             <button class="button subtle" disabled="@busy" @onclick="() => EditTable(active)"><Icon Name="edit" /> Rediger bord</button>
                             <button class="button subtle" disabled="@busy" @onclick="() => ResetTableSize(active.Id)"><Icon Name="rotate" /> Startstørrelse</button>
                             <button class="button subtle" aria-pressed="@(copyTable is not null)" disabled="@(busy || Tables.Count >= 20)" @onclick="StartCopy"><Icon Name="copy" /> Kopiér bord</button>
-                            <button class="button subtle danger-text" data-delete-selected-table aria-keyshortcuts="Backspace" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
+                            <button class="button subtle danger-text" data-delete-selected-region aria-keyshortcuts="Backspace" disabled="@busy" @onclick="() => ConfirmTableDelete(active)"><Icon Name="trash" /> Slet bord</button>
                             <button class="icon-button" title="Fravælg bord" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
@@ -234,7 +234,7 @@
                     {
                         <div class="table-toolbar" aria-label="Værktøjer til valgt dansegulv">
                             <strong>Dansegulv @activeFloor.Id</strong>
-                            <button type="button" class="button subtle danger-text" disabled="@busy" @onclick="() => ConfirmDanceFloorDelete(activeFloor)"><Icon Name="trash" /> Slet dansegulv</button>
+                            <button type="button" class="button subtle danger-text" data-delete-selected-region aria-keyshortcuts="Backspace" disabled="@busy" @onclick="() => ConfirmDanceFloorDelete(activeFloor)"><Icon Name="trash" /> Slet dansegulv</button>
                             <button type="button" class="icon-button" title="Fravælg dansegulv" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
