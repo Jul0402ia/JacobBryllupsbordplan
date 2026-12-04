@@ -1,7 +1,7 @@
 @page "/"
 @rendermode InteractiveServer
 @implements IAsyncDisposable
-@inject PlanStore Store
+@inject PlanLibrary Library
 @inject IJSRuntime JS
 @inject ILogger<Planner> Logger
 
@@ -15,7 +15,7 @@
         </div>
         <div class="top-actions">
             <span class="save-state" role="status"><span class="status-dot @(saveFailed ? "failed" : "")"></span>@SaveStatus</span>
-            <button type="button" class="button subtle reset" disabled="@(!ready || busy || !CanReset)" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
+            <button type="button" class="button subtle reset" disabled="@(!ready || activePlan is null || busy || !CanReset)" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
         </div>
     </header>
 
@@ -24,6 +24,39 @@
         {
             <div class="banner" role="alert">Bordplanen kunne ikke indlæses. <button class="link-button" @onclick="Load">Prøv igen</button></div>
         }
+        <section class="plan-controls" aria-label="Administrér bordplaner">
+            @if (activePlan is not null)
+            {
+                <label>Bordplan
+                    <select @bind:get="ActivePlanId" @bind:set="SwitchPlan" disabled="@(!ready || busy)">
+                        @foreach (var entry in planEntries)
+                        {
+                            <option value="@entry.Id">@entry.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            <button type="button" class="button subtle" disabled="@(!ready || busy)" @onclick='() => OpenPlanDialog("new-plan")'><Icon Name="plus" /> Ny bordplan</button>
+            @if (activePlan is not null)
+            {
+                <button type="button" class="button subtle" disabled="@busy" @onclick='() => OpenPlanDialog("rename-plan")'><Icon Name="edit" /> Omdøb bordplan</button>
+                <button type="button" class="button subtle" disabled="@busy" @onclick='() => OpenPlanDialog("copy-plan")'><Icon Name="copy" /> Kopiér bordplan</button>
+                <button type="button" class="button subtle danger-text" disabled="@busy" @onclick='() => OpenPlanDialog("delete-plan")'><Icon Name="trash" /> Slet bordplan</button>
+            }
+        </section>
+
+        @if (activePlan is null)
+        {
+            @if (loaded)
+            {
+                <div class="small-empty">
+                    <strong>Ingen bordplaner</strong>
+                    <span>Vælg Ny bordplan for at begynde.</span>
+                </div>
+            }
+        }
+        else
+        {
         <section class="summary" aria-label="Oversigt over bordplanen">
             <div class="metric">
                 <span class="metric-icon purple"><Icon Name="people" /></span>
@@ -98,6 +131,8 @@
                                 </select>
                             </label>
                             <label class="bartender-choice"><input type="checkbox" @bind="newBartender" disabled="@(!ready || busy)" /> Bartender</label>
+                            <NeedEditor Needs="newNeeds" Catalog="plan.SpecialNeeds" @bind-Draft="newNeedDraft" Disabled="@(!ready || busy)" />
+                            <ConflictEditor Choices="ConflictChoices()" Selected="newConflicts" Disabled="@(!ready || busy)" />
                         </form>
                         @if (guestError is not null)
                         {
@@ -129,6 +164,14 @@
                                                 }
                                             </span>
                                             <span><strong>@GuestLabel(guest)</strong>
+                                                @if (guest.Needs.Count > 0)
+                                                {
+                                                    <small class="needs-label" title="@NeedsLabel(guest)">Særlige behov: @NeedsLabel(guest)</small>
+                                                }
+                                                @if (ConflictingGuests(guest.Id).Any())
+                                                {
+                                                    <small title="@string.Join(", ", ConflictingGuests(guest.Id).Select(GuestLabel))">Konflikt med @string.Join(", ", ConflictingGuests(guest.Id).Select(GuestLabel))</small>
+                                                }
                                                 @if (guest.TableId is int tableId)
                                                 {
                                                     <small>@TableName(tableId) · Stol @guest.Seat</small>
@@ -201,9 +244,18 @@
                             <button class="icon-button" title="Fravælg bord" @onclick="ClearTable"><Icon Name="close" /></button>
                         </div>
                     }
-                    <div class="floor-scroll">
+                    @if (ActiveTable is WeddingTable selectedTable)
+                    {
+                        var needs = string.Join(" · ", TableNeeds(selectedTable.Id));
+                        <p class="needs-summary"><strong>Særlige behov ved @TableName(selectedTable.Id)</strong> @(needs.Length == 0 ? "Ingen" : needs)</p>
+                    }
+                    @if (Guests.FirstOrDefault(guest => guest.Id == selectedGuest) is Guest selected && selected.Needs.Count > 0)
+                    {
+                        <p class="needs-summary"><strong>Særlige behov for @GuestLabel(selected)</strong> @NeedsLabel(selected)</p>
+                    }
+                    <div class="floor-scroll" @key="activePlan.Id">
                         <div class="floor-stage" style="@($"--zoom:{N(zoom / 100.0)}")">
-                            <svg class="floor" viewBox="@($"0 0 {Room.Width} {Room.Height}")" aria-label="Bordplan set oppefra" data-room="true" data-copy="@(copyTable is not null ? "true" : null)" @onclick="FloorClick" @onclick:stopPropagation="true">
+                            <svg class="floor" viewBox="@($"0 0 {Room.Width} {Room.Height}")" aria-label="Bordplan set oppefra" data-room="true" data-plan="@ActivePlanId" data-copy="@(copyTable is not null ? "true" : null)" @onclick="FloorClick" @onclick:stopPropagation="true">
                                 <RoomMaterials />
                                 <image href="materials/natural-oak.webp" width="@Room.Width" height="@Room.Height" preserveAspectRatio="none" />
                                 <path class="corner" d="M16 48V16h32m904 0h32v32m0 484v32h-32m-904 0H16v-32" />
@@ -237,6 +289,7 @@
                                             {
                                                 var bartender = Guests.FirstOrDefault(guest => guest.BarId == table.Id);
                                                 var label = bartender is null ? $"Ledig bartenderplads ved {TableName(table.Id)}" : $"{GuestLabel(bartender)} · Bartender ved {TableName(table.Id)}";
+                                                if (bartender?.Needs.Count > 0) label += $" · Særlige behov: {NeedsLabel(bartender)}";
                                                 <g class="bartender-station @(bartender is null ? "" : $"occupied {GuestColor(bartender.Gender, bartender.Role)}")"
                                                    data-bar-slot="@table.Id" data-guest="@bartender?.Id" data-name="@bartender?.Name" data-bartender="@(bartender is not null ? "true" : null)"
                                                    transform="@($"translate(0 {N(rectangle.Height * .16)}) rotate({N(-rectangle.Rotation)})")"
@@ -248,6 +301,10 @@
                                                     @if (bartender is not null)
                                                     {
                                                         <GuestDecoration Role="bartender.Role" />
+                                                        @if (bartender.Needs.Count > 0)
+                                                        {
+                                                            <circle class="needs-marker" cx="8" cy="-8" r="3" />
+                                                        }
                                                     }
                                                     @if (bartender is not null && showGuestNames)
                                                     {
@@ -262,6 +319,7 @@
                                                 var chair = (X: ratio.X * rectangle.Width, Y: ratio.Y * rectangle.Height);
                                                 var guest = Seats.GetValueOrDefault((table.Id, seat));
                                                 var label = $"{TableName(table.Id)}, stol {seat}: {(guest is null ? "ledig" : GuestLabel(guest))}";
+                                                if (guest?.Needs.Count > 0) label += $" · Særlige behov: {NeedsLabel(guest)}";
                                                 <g class="@(guest is null ? "seat" : $"seat occupied {GuestColor(guest.Gender, guest.Role)}")" data-seat="@seat" data-seat-table="@table.Id" data-guest="@guest?.Id" data-name="@guest?.Name" data-bartender="@(guest?.IsBartender == true ? "true" : null)" data-chair-facing="@N(Room.ChairFacing(table.Shape, ratio))" data-chair-scale="@N(Room.ChairScale)" data-chair-rx="@Ratio(ratio.X)" data-chair-ry="@Ratio(ratio.Y)" role="button" tabindex="0" aria-label="@label" transform="@($"translate({N(chair.X)} {N(chair.Y)}) rotate({N(-table.Rotation)}) scale({N(Room.ChairScale)})")" @onclick="() => ClickSeat(table.Id, seat, guest)" @onclick:stopPropagation="true" @onkeydown="e => SeatKey(e, table.Id, seat, guest)">
                                                     <title>@label</title>
                                                     <g class="chair-frame" transform="@($"rotate({N(Room.ChairFacing(table.Shape, ratio) + table.Rotation)})")">
@@ -272,12 +330,16 @@
                                                     @if (guest is not null)
                                                     {
                                                         <g class="seat-avatar">
-                                                            <title>Træk gæsten til en anden plads.</title>
+                                                            <title>@label</title>
                                                             <circle r="6" fill="transparent" />
                                                             <circle class="person-head" cy="-2.7" r="2.9" />
                                                             <path class="person-body" d="M-5 5a5 5 0 0 1 10 0Z" />
                                                             <GuestDecoration Role="guest.Role" />
                                                         </g>
+                                                        @if (guest.Needs.Count > 0)
+                                                        {
+                                                            <circle class="needs-marker" cx="9" cy="-9" r="4" />
+                                                        }
                                                         @if (showGuestNames)
                                                         {
                                                             var nameOnPlan = GuestLabelOnPlan(guest);
@@ -340,6 +402,7 @@
                 </div>
             </section>
         </div>
+        }
     </main>
 
     @if (notice is not null)
@@ -368,6 +431,8 @@
                                 </select>
                             </label>
                             <label class="bartender-choice edit-bartender"><input type="checkbox" @bind="editBartender" /> Bartender</label>
+                            <NeedEditor Needs="editNeeds" Catalog="plan.SpecialNeeds" @bind-Draft="editNeedDraft" Disabled="@busy" />
+                            <ConflictEditor Choices="ConflictChoices(dialog.Id)" Selected="editConflicts" Disabled="@busy" />
                             <fieldset class="shape-field">
                                 <legend>Bryllupsrolle</legend>
                                 <div class="shape-options">
@@ -387,7 +452,7 @@
                             {
                                 <fieldset class="shape-field">
                                     <legend>Bordform</legend>
-                                    <div class="shape-options">
+                                    <div class="shape-options table-shape-options">
                                         @foreach (var shape in Enum.GetValues<Shape>())
                                         {
                                             <button class="@(editShape == shape ? "chosen" : "")" type="button" aria-pressed="@(editShape == shape)" @onclick="() => ChooseShape(shape)"><span class="table-swatch @ShapeClass(shape)"></span>@WeddingTable.Label(shape)</button>
@@ -410,6 +475,10 @@
                                 </div>
                             }
                         }
+                    }
+                    else if (dialog.Kind is "new-plan" or "copy-plan" or "rename-plan")
+                    {
+                        <label class="field">Bordplanens navn<input @bind="editPlanName" @bind:event="oninput" maxlength="100" autofocus /></label>
                     }
                     else if (dialog.Kind == "swap")
                     {

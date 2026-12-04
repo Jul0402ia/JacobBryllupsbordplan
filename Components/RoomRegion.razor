@@ -20,7 +20,7 @@
                 <path class="bar-inner-edge" d="M-29 45C-29-38 29-38 29 45" />
             </g>
         }
-        else if (TableShape == Shape.Round)
+        else if (Room.IsEllipse(TableShape))
         {
             <ellipse class="region-surface" rx="@N(Geometry.Width / 2)" ry="@N(Geometry.Height / 2)" />
             @if (ShowHandles)
@@ -79,7 +79,7 @@
     {
         @foreach (var (direction, hx, hy, description) in Handles)
         {
-            var factor = TableShape == Shape.Round && hx != 0 && hy != 0 ? Math.Sqrt(0.5) : 1;
+            var factor = Room.IsEllipse(TableShape) && hx != 0 && hy != 0 ? Math.Sqrt(0.5) : 1;
             var markX = IsBar && hy < 0 && hx != 0 ? hx * .34 : hx * factor / 2;
             var markY = IsBar ? hy switch { -1 when hx != 0 => -.26, -1 => -.47, 1 => .46, _ => 0 }
                 : hy * factor / 2;

@@ -429,3 +429,23 @@ a.button { text-decoration: none; }
 
 .region-edge { fill: none; stroke: transparent; stroke-width: 13; vector-effect: non-scaling-stroke; pointer-events: stroke; }
 .region-edge, .side-grip { cursor: grab; }
+
+.guest-options { display: grid; gap: 6px; min-width: 0; padding: 8px; margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 9px; }
+.guest-options legend { font-weight: 700; font-size: 13px; }
+.guest-options select, .guest-options input { min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+.option-input, .option-item { display: flex; align-items: center; gap: 6px; }
+.option-input button { flex-shrink: 0; }
+.option-item span { flex: 1; overflow-wrap: anywhere; }
+.row-main small.needs-label { color: #825314; font-weight: 700; }
+.needs-summary { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+.needs-summary strong { margin-right: .4em; }
+.needs-marker { fill: #ffce63; stroke: #69400a; stroke-width: 1.4; pointer-events: none; }
+.table-swatch.oval { width: 31px; height: 20px; }
+.seating-region.oval { --table-edge: #967050; }
+.table-shape-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 440px) {
+    .table-shape-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.plan-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.plan-controls label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.plan-controls select { max-width: min(320px, 85vw); min-height: 38px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; color: inherit; background: #fff; }

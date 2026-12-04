@@ -19,7 +19,7 @@ Hvis port 3000 er optaget, kan du køre `dotnet run -- --urls http://localhost:3
 
 ## Prøv funktionerne
 
-Begynd med fiktive gæster. Hver gyldig ændring gemmes automatisk i `App_Data/bordplan.db`. Brug eventuelt en kopi af appmappen til afprøvning, hvis du allerede har en rigtig bordplan.
+Begynd med fiktive gæster. Hver gyldig ændring gemmes automatisk i `App_Data`. Brug en ny bordplan til at afprøve funktionerne, hvis du allerede har en rigtig bordplan.
 
 | Afprøv | Det skal du se |
 | --- | --- |
@@ -43,14 +43,18 @@ Begynd med fiktive gæster. Hver gyldig ændring gemmes automatisk i `App_Data/b
 | Ændr bordets størrelse med en lille prik eller streg langs bordkanten. Drej derefter bordet. | Prikkerne skalerer begge dimensioner, og stregerne ændrer én ad gangen. Stolene følger bordet og beholder deres gæster. |
 | Vælg **Brud** eller **Gom** under **Rediger gæst**, og placér gæsten. Placér også to gæster med samme navn. | Bruden er lyserød med tiara, gommen er blå med krone, og gæster med samme navn har hvert sit gæstenummer ved stolen og i listen. **Gæstenavne** slår navnevisningen på planen til og fra. |
 | Find **Indgang** midt på lokalets nederste kant. Træk dansegulvet, prøv hjørnerne og sidehåndtagene, og træk langs en kant for at dreje det. | Hjørnerne skalerer proportionalt, og sidehåndtagene justerer én dimension ad gangen. Dansegulv og buffet griber ved 90°, 180°, 270° og 360°. Placering, størrelse og vinkel gendannes efter genstart. |
+| Tilføj flere **Særlige behov**, når du opretter en gæst. Vælg et eksisterende behov for en anden gæst. Placér dem ved samme bord, og vælg bordet. | Gæstelisten og stolene markerer gæster med særlige behov. Vælg en placeret gæst for at se behovene. Bordets oversigt viser antallet for hvert behov og følger med, når gæster flyttes eller redigeres. |
+| Tilføj en **Gæstekonflikt** ved oprettelse eller redigering. Forsøg at placere gæsterne ved samme bord eller at bytte en af dem til et bord med en konflikt. | Begge gæster viser konflikten. Ugyldige placeringer afvises med en fejlbesked, og gæsterne beholder deres pladser. |
+| Opret et **ovalt** bord, og træk, drej og tilpas bordet. | Stolene og opdækningen følger den ovale kant. Bordet kan redigeres, kopieres og slettes som de øvrige spiseborde. |
+| Opret en **Ny bordplan**, og brug derefter **Omdøb bordplan** og **Kopiér bordplan**. Skift mellem planerne. | Hver plan har sine egne gæster, borde og dekorationer. En kopi bevarer indholdet og kan redigeres uafhængigt. **Slet bordplan** kræver bekræftelse. Sletning af den sidste plan viser en tom oversigt. |
 | Vælg **Nulstil** på en prøveplan. Prøv først at annullere, og gentag derefter med bekræftelse. | Bordplanen tømmes først ved bekræftelse. Buffetborde slettes, og dansegulvet får sin oprindelige størrelse og placering. |
 
 ## Rammer for versionen
 
-Appen gemmer én bordplan pr. appmappe og er beregnet til én bruger på en computer med mus og tastatur. Der kan oprettes op til 20 borde. Spiseborde har 1–20 stole. Buffetborde og barer har ingen stole. Borde kan overlappe. Når du reducerer antallet af stole, fjernes stolene med de højeste numre først. Ved ændring af bordform eller rotation flytter appen kun bordet, hvis det er nødvendigt for at holde det helt inden for lokalet.
+Appen kan gemme flere selvstændige bordplaner pr. appmappe og er beregnet til én bruger på en computer med mus og tastatur. Der kan oprettes op til 20 borde. Spiseborde har 1–20 stole. Buffetborde og barer har ingen stole. Borde kan overlappe. Når du reducerer antallet af stole, fjernes stolene med de højeste numre først. Ved ændring af bordform eller rotation flytter appen kun bordet, hvis det er nødvendigt for at holde det helt inden for lokalet.
 
 Standardborde og stole er gjort lidt større, og gæstenavnene på planen har større skrift. Tidligere justerede bordmål bevares.
 
-Når opdateringen åbner en eksisterende database, opgraderes den automatisk. Stole, der tidligere blev flyttet manuelt, vises igen på deres faste pladser ved bordet. Gæster beholder bord og stolenummer. Retter fra den tidligere buffetside ligger stadig i databasen uden at blive vist på bordplanen. Tidligere bordnavne vises igen. Navne kan redigeres eller ryddes under **Rediger bord**. Eksisterende gæster starter med køn **Ikke angivet** og kan redigeres enkeltvis.
+Når opdateringen åbner en eksisterende database, opgraderes den automatisk. Den oprindelige database registreres som **Bordplan**. Sikkerhedskopiér hele mappen `App_Data` for at bevare oversigten og alle bordplaner. Stole, der tidligere blev flyttet manuelt, vises igen på deres faste pladser ved bordet. Gæster beholder bord og stolenummer. Retter fra den tidligere buffetside ligger stadig i databasen uden at blive vist på bordplanen. Tidligere bordnavne vises igen. Navne kan redigeres eller ryddes under **Rediger bord**. Eksisterende gæster starter med køn **Ikke angivet** og kan redigeres enkeltvis.
 
 Brugerens afprøvning er sidste trin i kravspecifikationens Definition of Done.

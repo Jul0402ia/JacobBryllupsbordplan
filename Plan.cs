@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace JacobBryllupsbordplan;
@@ -9,7 +10,7 @@ public enum WeddingRole { None, Bride, Groom }
 
 public enum GuestGender { Unspecified, Man, Woman }
 
-public enum Shape { Round, Square, Rectangle }
+public enum Shape { Round, Square, Rectangle, Oval }
 
 public sealed class WeddingTable
 {
@@ -39,6 +40,7 @@ public sealed class WeddingTable
     {
         Shape.Round => "Rundt",
         Shape.Square => "Firkantet",
+        Shape.Oval => "Ovalt",
         _ => "Rektangulært"
     };
 }
@@ -56,16 +58,38 @@ public sealed class Guest
     [NotMapped]
     public bool HasPlacement => TableId is not null || BarId is not null;
     public int? Seat { get; set; }
+    public List<string> Needs { get; set; } = [];
+}
+
+public sealed class SpecialNeed
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+}
+
+public sealed class GuestConflict
+{
+    public int FirstId { get; set; }
+    public int SecondId { get; set; }
+    public Guest First { get; set; } = null!;
+    public Guest Second { get; set; } = null!;
 }
 
 public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options)
 {
     public DbSet<WeddingTable> Tables => Set<WeddingTable>();
     public DbSet<Guest> Guests => Set<Guest>();
+    public DbSet<GuestConflict> GuestConflicts => Set<GuestConflict>();
+    public DbSet<SpecialNeed> SpecialNeeds => Set<SpecialNeed>();
     public DbSet<DanceFloor> DanceFloors => Set<DanceFloor>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        var conflicts = builder.Entity<GuestConflict>();
+        conflicts.HasKey(conflict => new { conflict.FirstId, conflict.SecondId });
+        conflicts.HasOne(conflict => conflict.First).WithMany().HasForeignKey(conflict => conflict.FirstId).OnDelete(DeleteBehavior.Cascade);
+        conflicts.HasOne(conflict => conflict.Second).WithMany().HasForeignKey(conflict => conflict.SecondId).OnDelete(DeleteBehavior.Cascade);
+        conflicts.ToTable(table => table.HasCheckConstraint("CK_GuestConflict_Order", "FirstId < SecondId"));
         builder.Entity<WeddingTable>().HasIndex(table => table.NameKey).IsUnique();
         builder.Entity<Guest>().HasIndex(guest => new { guest.TableId, guest.Seat }).IsUnique();
         builder.Entity<Guest>().HasOne<WeddingTable>().WithMany()
@@ -80,17 +104,48 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
     }
 }
 
-public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor);
+public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor, List<SpecialNeed> SpecialNeeds, List<GuestConflict> GuestConflicts);
 
 public sealed class PlanException(string message) : Exception(message);
 
 public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 {
     private readonly SemaphoreSlim gate = new(1);
-    private bool initialized;
+    private bool initialized, retired;
+
+    internal async Task CopyDatabase(string destinationPath)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            await EnsureSchema(db);
+            await db.Database.OpenConnectionAsync();
+            await using var destination = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = destinationPath,
+                Pooling = false
+            }.ToString());
+            await destination.OpenAsync();
+            ((SqliteConnection)db.Database.GetDbConnection()).BackupDatabase(destination);
+        }
+        finally { gate.Release(); }
+    }
+
+    internal async Task Retire(Func<Task> removeFromCatalog)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            await removeFromCatalog();
+            retired = true;
+        }
+        finally { gate.Release(); }
+    }
 
     private async Task EnsureSchema(PlanDb db)
     {
+        if (retired) throw new PlanException("Bordplanen er blevet slettet. Vælg en anden bordplan.");
         if (initialized) return;
         await db.Database.EnsureCreatedAsync();
         await db.Database.OpenConnectionAsync();
@@ -133,6 +188,21 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             if (!await HasColumn(db, "Guests", "BarId"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "BarId" INTEGER REFERENCES "Tables" ("Id") ON DELETE RESTRICT""");
             await db.Database.ExecuteSqlRawAsync("""CREATE UNIQUE INDEX IF NOT EXISTS "IX_Guests_BarId" ON "Guests" ("BarId")""");
+            if (!await HasColumn(db, "Guests", "Needs"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Guests" ADD COLUMN "Needs" TEXT NOT NULL DEFAULT '[]'""");
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS "SpecialNeeds" ("Id" TEXT NOT NULL PRIMARY KEY, "Label" TEXT NOT NULL)
+                """);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS "GuestConflicts" (
+                    "FirstId" INTEGER NOT NULL REFERENCES "Guests" ("Id") ON DELETE CASCADE,
+                    "SecondId" INTEGER NOT NULL REFERENCES "Guests" ("Id") ON DELETE CASCADE,
+                    PRIMARY KEY ("FirstId", "SecondId"),
+                    CONSTRAINT "CK_GuestConflict_Order" CHECK ("FirstId" < "SecondId"))
+                """);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE INDEX IF NOT EXISTS "IX_GuestConflicts_SecondId" ON "GuestConflicts" ("SecondId")
+                """);
             await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Guests_NameKey" """);
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync())
                 throw new InvalidOperationException("Bordplanens gemte referencer er ugyldige.");
@@ -209,7 +279,9 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     private static async Task<SeatingPlan> Read(PlanDb db) => new(
         await db.Tables.AsNoTracking().OrderBy(table => table.Id).ToListAsync(),
         await db.Guests.AsNoTracking().OrderBy(guest => guest.Id).ToListAsync(),
-        await db.DanceFloors.AsNoTracking().SingleOrDefaultAsync() ?? new DanceFloor());
+        await db.DanceFloors.AsNoTracking().SingleOrDefaultAsync() ?? new DanceFloor(),
+        await db.SpecialNeeds.AsNoTracking().ToListAsync(),
+        await db.GuestConflicts.AsNoTracking().ToListAsync());
 
     private async Task<SeatingPlan> Change(Func<PlanDb, Task> edit)
     {
@@ -358,7 +430,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         db.Tables.Remove(table);
     });
 
-    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender, WeddingRole role = WeddingRole.None, bool isBartender = false) => Change(async db =>
+    public Task<SeatingPlan> SaveGuest(int? id, string name, GuestGender gender, WeddingRole role = WeddingRole.None, bool isBartender = false, IEnumerable<string>? needs = null, IEnumerable<int>? conflicts = null) => Change(async db =>
     {
         var clean = CleanName(name, 100, "Gæstenavnet");
         var key = clean.ToUpperInvariant();
@@ -372,8 +444,66 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         if (!isBartender) guest.BarId = null;
         guest.Name = clean;
         guest.NameKey = key;
+        if (needs is not null)
+        {
+            var catalog = await db.SpecialNeeds.ToDictionaryAsync(need => need.Id);
+            var labels = new List<string>();
+            foreach (var value in needs)
+            {
+                var label = CleanName(value, 100, "Det særlige behov");
+                var needKey = label.ToUpperInvariant();
+                if (!catalog.TryGetValue(needKey, out var need))
+                {
+                    need = new SpecialNeed { Id = needKey, Label = label };
+                    catalog.Add(needKey, need);
+                    db.SpecialNeeds.Add(need);
+                }
+                if (!labels.Contains(need.Label)) labels.Add(need.Label);
+            }
+            guest.Needs = labels;
+        }
         if (id is null) db.Guests.Add(guest);
+        if (conflicts is not null) await UpdateConflicts(db, guest, id, conflicts);
     });
+
+    private static IQueryable<GuestConflict> ConflictsFor(PlanDb db, int guestId) =>
+        db.GuestConflicts.Where(conflict => conflict.FirstId == guestId || conflict.SecondId == guestId);
+
+    private static async Task UpdateConflicts(PlanDb db, Guest guest, int? id, IEnumerable<int> conflicts)
+    {
+        var requested = conflicts.ToHashSet();
+        if (id is int guestId && requested.Contains(guestId))
+            throw new PlanException("En gæst kan ikke have en konflikt med sig selv.");
+
+        var existing = id is int savedId ? await ConflictsFor(db, savedId).ToListAsync() : [];
+        foreach (var conflict in existing)
+        {
+            var otherId = conflict.FirstId == id ? conflict.SecondId : conflict.FirstId;
+            if (!requested.Remove(otherId)) db.GuestConflicts.Remove(conflict);
+        }
+
+        foreach (var otherId in requested)
+        {
+            var other = await FindGuest(db, otherId);
+            if (guest.TableId is int tableId && other.TableId == tableId)
+                throw new PlanException($"Flyt {guest.Name} eller {other.Name} til et andet bord, før du registrerer konflikten.");
+            // A new guest receives a larger ID than the existing guest in SQLite.
+            db.GuestConflicts.Add(id is null || otherId < id
+                ? new GuestConflict { First = other, Second = guest }
+                : new GuestConflict { First = guest, Second = other });
+        }
+    }
+
+    private static async Task ValidatePlacement(PlanDb db, Guest guest, int tableId, int? departingGuest = null)
+    {
+        var conflictingGuest = await ConflictsFor(db, guest.Id)
+            .Select(conflict => conflict.FirstId == guest.Id ? conflict.Second : conflict.First)
+            .Where(other => other.Id != departingGuest && other.TableId == tableId)
+            .OrderBy(other => other.Id)
+            .FirstOrDefaultAsync();
+        if (conflictingGuest is not null)
+            throw new PlanException($"{guest.Name} og {conflictingGuest.Name} har en konflikt og kan ikke sidde ved samme bord.");
+    }
 
     public Task<SeatingPlan> DeleteGuest(int id) => Change(async db => db.Guests.Remove(await FindGuest(db, id)));
 
@@ -387,6 +517,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 throw new PlanException("Vælg en ledig stol i lokalet.");
             if (await db.Guests.AnyAsync(other => other.Id != guestId && other.TableId == id && other.Seat == seat))
                 throw new PlanException("Stolen er optaget. Vælg en ledig stol.");
+            await ValidatePlacement(db, guest, id);
         }
         SetSeat(guest, tableId, tableId is null ? null : seat);
     });
@@ -409,6 +540,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         var second = await FindGuest(db, secondId);
         if (firstId == secondId || first.TableId is null || second.TableId is null)
             throw new PlanException("Vælg to forskellige gæster, der begge sidder ved et bord.");
+        await ValidatePlacement(db, first, second.TableId.Value, second.Id);
+        await ValidatePlacement(db, second, first.TableId.Value, first.Id);
         var firstPlace = (first.TableId, first.Seat);
         var secondPlace = (second.TableId, second.Seat);
         SetSeat(first, null, null);
@@ -421,6 +554,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     public Task<SeatingPlan> Reset() => Change(async db =>
     {
         await db.Guests.ExecuteDeleteAsync();
+        await db.SpecialNeeds.ExecuteDeleteAsync();
         await db.Tables.ExecuteDeleteAsync();
         await db.DanceFloors.ExecuteDeleteAsync();
     });

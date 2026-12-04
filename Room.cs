@@ -11,17 +11,20 @@ public static class Room
     public const double ChairScale = 0.68;
     public static readonly RoomLimits DanceLimits = new(DanceFloor.MinimumWidth, DanceFloor.MinimumHeight);
 
+    public static bool IsEllipse(Shape? shape) => shape is Shape.Round or Shape.Oval;
+
     public static (double X, double Y) Size(Shape shape) => shape switch
     {
         Shape.Round => (65, 65),
         Shape.Square => (66, 66),
+        Shape.Oval => (91, 56),
         _ => (91, 48)
     };
 
     public static (double X, double Y) Chair(Shape shape, int capacity, int seat, bool useCurrentLayout = true)
     {
         var size = Size(shape);
-        if (shape == Shape.Round)
+        if (IsEllipse(shape))
         {
             var angle = 2 * Math.PI * (seat - 1) / capacity - Math.PI / 2;
             return ((size.X + 20) * Math.Cos(angle), (size.Y + 20) * Math.Sin(angle));
@@ -97,14 +100,14 @@ public static class Room
 
     public static double ChairFacing(Shape shape, (double X, double Y) ratio)
     {
-        if (shape == Shape.Round) return Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
+        if (IsEllipse(shape)) return Math.Atan2(ratio.Y, ratio.X) * 180 / Math.PI + 90;
         if (Math.Abs(ratio.X) > .5) return ratio.X > 0 ? 90 : -90;
         return ratio.Y > 0 ? 180 : 0;
     }
 
     public static (double X, double Y) PlaceSettingRatio(Shape shape, (double X, double Y) chair)
     {
-        if (shape == Shape.Round) return (chair.X * .64, chair.Y * .64);
+        if (IsEllipse(shape)) return (chair.X * .64, chair.Y * .64);
         return Math.Abs(chair.X) > .5
             ? (Math.CopySign(.39, chair.X), chair.Y)
             : (chair.X, Math.CopySign(.38, chair.Y));

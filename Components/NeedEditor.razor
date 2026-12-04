@@ -1,0 +1,78 @@
+<fieldset class="guest-options" disabled="@Disabled">
+    <legend>Særlige behov</legend>
+    @if (Available.Any())
+    {
+        <select aria-label="Vælg et eksisterende særligt behov" value="" @onchange="Choose">
+            <option value="">Vælg eksisterende behov</option>
+            @foreach (var label in Available)
+            {
+                <option value="@label">@label</option>
+            }
+        </select>
+    }
+    <div class="option-input">
+        <input aria-label="Nyt særligt behov" placeholder="Nyt særligt behov" maxlength="100"
+               @bind:get="Draft" @bind:set="DraftChanged.InvokeAsync" @bind:event="oninput" />
+        <button type="button" class="button subtle" disabled="@string.IsNullOrWhiteSpace(Draft)" @onclick="AddDraft">@(editing is null ? "Tilføj behov" : "Opdatér")</button>
+    </div>
+    @foreach (var label in Needs)
+    {
+        <div class="option-item" @key="label">
+            <span>@label</span>
+            <button type="button" class="link-button" aria-label="@($"Rediger {label}")" @onclick="() => Edit(label)">Rediger</button>
+            <button type="button" class="link-button" aria-label="@($"Fjern {label}")" @onclick="() => Remove(label)">Fjern</button>
+        </div>
+    }
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public List<string> Needs { get; set; } = [];
+    [Parameter, EditorRequired] public IEnumerable<SpecialNeed> Catalog { get; set; } = [];
+    [Parameter] public string Draft { get; set; } = "";
+    [Parameter] public EventCallback<string> DraftChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private string? editing;
+    private List<string>? previousNeeds;
+    private IEnumerable<string> Available => Catalog.Select(need => need.Label)
+        .Except(Needs, StringComparer.OrdinalIgnoreCase).OrderBy(label => label, StringComparer.CurrentCultureIgnoreCase);
+
+    protected override void OnParametersSet()
+    {
+        if (Needs != previousNeeds) editing = null;
+        previousNeeds = Needs;
+    }
+
+    private void Choose(ChangeEventArgs args)
+    {
+        if (args.Value is string label && label.Length > 0) Add(label);
+    }
+
+    private async Task Edit(string label)
+    {
+        editing = label;
+        await DraftChanged.InvokeAsync(label);
+    }
+
+    private async Task Remove(string label)
+    {
+        Needs.Remove(label);
+        if (editing != label) return;
+        editing = null;
+        await DraftChanged.InvokeAsync("");
+    }
+
+    private async Task AddDraft()
+    {
+        if (string.IsNullOrWhiteSpace(Draft)) return;
+        if (editing is not null) Needs.Remove(editing);
+        Add(Draft.Trim());
+        editing = null;
+        await DraftChanged.InvokeAsync("");
+    }
+
+    private void Add(string label)
+    {
+        if (!Needs.Contains(label, StringComparer.OrdinalIgnoreCase)) Needs.Add(label);
+    }
+}

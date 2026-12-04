@@ -1,0 +1,37 @@
+<fieldset class="guest-options" disabled="@Disabled">
+    <legend>Gæstekonflikter</legend>
+    @if (Choices.Any(guest => !Selected.Contains(guest.Id)))
+    {
+        <select aria-label="Tilføj konflikt med en gæst" value="" @onchange="Add">
+            <option value="">Vælg en gæst</option>
+            @foreach (var guest in Choices.Where(guest => !Selected.Contains(guest.Id)))
+            {
+                <option value="@guest.Id">@guest.Name</option>
+            }
+        </select>
+    }
+    else if (Selected.Count == 0)
+    {
+        <small>Der er ingen andre gæster at vælge.</small>
+    }
+    @foreach (var guest in Choices.Where(guest => Selected.Contains(guest.Id)))
+    {
+        <div class="option-item" @key="guest.Id">
+            <span>@guest.Name</span>
+            <button type="button" class="link-button" aria-label="@($"Fjern konflikt med {guest.Name}")"
+                    @onclick="() => Selected.Remove(guest.Id)">Fjern</button>
+        </div>
+    }
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<(int Id, string Name)> Choices { get; set; } = [];
+    [Parameter, EditorRequired] public List<int> Selected { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+
+    private void Add(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var id) && Choices.Any(guest => guest.Id == id) && !Selected.Contains(id))
+            Selected.Add(id);
+    }
+}
