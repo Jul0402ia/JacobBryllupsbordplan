@@ -106,7 +106,7 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
 
 public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor, List<SpecialNeed> SpecialNeeds, List<GuestConflict> GuestConflicts);
 
-public sealed record PlacementResult(SeatingPlan Plan, int[] ConflictingGuestIds, bool CreatedTable, bool CanCreateTable, bool RejectedOccupiedSeat);
+public sealed record PlacementResult(SeatingPlan Plan, int[] ConflictingGuestIds, bool CreatedTable, bool CanCreateTable, bool HasAvailableSeat);
 
 public sealed record SwapResult(SeatingPlan Plan, int[] FirstConflicts, int[] SecondConflicts);
 
@@ -507,14 +507,6 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
     private static IQueryable<Guest> ConflictingGuests(PlanDb db, int guestId) => ConflictsFor(db, guestId)
         .Select(conflict => conflict.FirstId == guestId ? conflict.Second : conflict.First);
 
-    private static IEnumerable<(int TableId, int Seat)> AvailableSeats(IEnumerable<WeddingTable> tables,
-        WeddingTable requested, HashSet<int> blockedTables, HashSet<(int TableId, int Seat)> occupied)
-        => tables.Where(table => table.Capacity > 0 && !blockedTables.Contains(table.Id))
-            .OrderBy(table => Math.Pow(table.X - requested.X, 2) + Math.Pow(table.Y - requested.Y, 2))
-            .ThenBy(table => table.Id)
-            .SelectMany(table => Enumerable.Range(1, table.Capacity).Select(number => (TableId: table.Id, Seat: number)))
-            .Where(candidate => !occupied.Contains(candidate));
-
     public Task<SeatingPlan> DeleteGuest(int id) => Change(async db => db.Guests.Remove(await FindGuest(db, id)));
 
     public Task<SeatingPlan> Unseat(int guestId) => Change(async db => SetSeat(await FindGuest(db, guestId), null, null));
@@ -524,7 +516,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         int[] conflicts = [];
         var createdTable = false;
         var canCreateTable = false;
-        var rejectedOccupiedSeat = false;
+        var hasAvailableSeat = false;
         var updated = await Change(async db =>
         {
             var guest = await FindGuest(db, guestId);
@@ -540,7 +532,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             var conflictingIds = await ConflictingGuests(db, guestId).Select(other => other.Id).ToListAsync();
             var conflictingOccupants = occupants.Where(other => conflictingIds.Contains(other.Id)).ToList();
             conflicts = conflictingOccupants.Where(other => other.TableId == tableId).Select(other => other.Id).Order().ToArray();
-            if (conflicts.Length == 0 && requestedSeatAvailable)
+            if (!approveNewTable && conflicts.Length == 0 && requestedSeatAvailable)
             {
                 SetSeat(guest, tableId, seat);
                 return;
@@ -548,23 +540,9 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 
             var blockedTables = conflictingOccupants.Select(other => other.TableId).ToHashSet();
             var tables = await db.Tables.ToListAsync();
-            var alternatives = AvailableSeats(tables, requested, blockedTables, occupied);
-            var alternative = alternatives
-                .OrderBy(candidate => candidate.TableId == guest.TableId)
-                .ThenBy(candidate => candidate.TableId == guest.TableId && candidate.Seat != guest.Seat)
-                .FirstOrDefault();
-            if (alternative.TableId != 0)
-            {
-                if (conflicts.Length == 0 && !approveNewTable)
-                {
-                    rejectedOccupiedSeat = true;
-                    return;
-                }
-                SetSeat(guest, alternative.TableId, alternative.Seat);
-                return;
-            }
-
-            canCreateTable = tables.Count < MaximumTables;
+            hasAvailableSeat = tables.Any(table => table.Capacity > 0 && !blockedTables.Contains(table.Id) &&
+                Enumerable.Range(1, table.Capacity).Any(number => !occupied.Contains((table.Id, number))));
+            canCreateTable = !hasAvailableSeat && tables.Count < MaximumTables;
             if (approveNewTable && canCreateTable)
             {
                 var table = await AddTable(db);
@@ -577,7 +555,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 
             SetSeat(guest, null, null);
         });
-        return new PlacementResult(updated, conflicts, createdTable, canCreateTable, rejectedOccupiedSeat);
+        return new PlacementResult(updated, conflicts, createdTable, canCreateTable, hasAvailableSeat);
     }
 
     public Task<SeatingPlan> PlaceBartender(int guestId, int barId) => Change(async db =>
@@ -605,47 +583,25 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 
             var firstPlace = (TableId: firstTableId, Seat: firstSeat);
             var secondPlace = (TableId: secondTableId, Seat: secondSeat);
-            var firstConflictingGuests = await ConflictingGuests(db, firstId)
-                .Where(other => other.Id != secondId && other.TableId != null).ToListAsync();
-            var secondConflictingGuests = await ConflictingGuests(db, secondId)
-                .Where(other => other.Id != firstId && other.TableId != null).ToListAsync();
-            firstConflicts = firstConflictingGuests.Where(other => other.TableId == secondTableId).Select(other => other.Id).ToArray();
-            secondConflicts = secondConflictingGuests.Where(other => other.TableId == firstTableId).Select(other => other.Id).ToArray();
+            firstConflicts = await ConflictingGuests(db, firstId)
+                .Where(other => other.Id != secondId && other.TableId == secondTableId)
+                .OrderBy(other => other.Id).Select(other => other.Id).ToArrayAsync();
+            secondConflicts = await ConflictingGuests(db, secondId)
+                .Where(other => other.Id != firstId && other.TableId == firstTableId)
+                .OrderBy(other => other.Id).Select(other => other.Id).ToArrayAsync();
 
-            var firstDestination = secondPlace;
-            var secondDestination = firstPlace;
             if (firstConflicts.Length > 0 || secondConflicts.Length > 0)
             {
-                var mutualConflict = await ConflictingGuests(db, firstId).AnyAsync(other => other.Id == secondId);
-                var tables = await db.Tables.ToListAsync();
-                var occupants = await db.Guests.Where(other => other.Id != firstId && other.Id != secondId && other.TableId != null)
-                    .Select(other => new { TableId = other.TableId!.Value, Seat = other.Seat!.Value }).ToListAsync();
-                var occupied = occupants.Select(other => (other.TableId, other.Seat)).ToHashSet();
-                var choicesForFirst = AvailableSeats(tables, tables.Single(table => table.Id == secondTableId),
-                    firstConflictingGuests.Select(other => other.TableId!.Value).ToHashSet(), occupied).ToList();
-                var choicesForSecond = AvailableSeats(tables, tables.Single(table => table.Id == firstTableId),
-                    secondConflictingGuests.Select(other => other.TableId!.Value).ToHashSet(), occupied).ToList();
-
-                // Prefer the requested swap where possible while keeping seats for both guests.
-                // Their original valid placements remain available as a fallback.
-                var destinations = (from a in choicesForFirst
-                                    from b in choicesForSecond
-                                    where a != b && (!mutualConflict || a.TableId != b.TableId)
-                                    let requested = (a == secondPlace ? 1 : 0) + (b == firstPlace ? 1 : 0)
-                                    let moved = (a.TableId != firstTableId ? 1 : 0) + (b.TableId != secondTableId ? 1 : 0)
-                                    let extraMoves = (a != firstPlace && a != secondPlace ? 1 : 0) +
-                                        (b != secondPlace && b != firstPlace ? 1 : 0)
-                                    orderby requested descending, moved descending, extraMoves
-                                    select (First: a, Second: b)).First();
-                (firstDestination, secondDestination) = destinations;
+                if (firstConflicts.Length > 0) SetSeat(first, null, null);
+                if (secondConflicts.Length > 0) SetSeat(second, null, null);
+                return;
             }
 
-            if (firstDestination == firstPlace && secondDestination == secondPlace) return;
             SetSeat(first, null, null);
             SetSeat(second, null, null);
             await db.SaveChangesAsync();
-            SetSeat(first, firstDestination.TableId, firstDestination.Seat);
-            SetSeat(second, secondDestination.TableId, secondDestination.Seat);
+            SetSeat(first, secondPlace.TableId, secondPlace.Seat);
+            SetSeat(second, firstPlace.TableId, firstPlace.Seat);
         });
         return new SwapResult(updated, firstConflicts, secondConflicts);
     }

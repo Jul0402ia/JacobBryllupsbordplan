@@ -552,6 +552,7 @@ public partial class Planner
             reasons.Add(DescribeConflict(second, result.SecondConflicts, firstTable));
         if (reasons.Count == 0) return;
 
+        ShowGuestList();
         reasons.Add(DescribePlacement(first));
         reasons.Add(DescribePlacement(second));
         ShowPlacementMessage("Byttet kunne ikke gennemføres som valgt", string.Join(" ", reasons));
@@ -574,39 +575,34 @@ public partial class Planner
             })) return;
 
         if (approved) dialog = null;
-        if (result!.RejectedOccupiedSeat)
-        {
-            ShowPlacementMessage("Stolen er optaget",
-                $"Stol {request.Seat} ved {TableName(request.TableId)} er optaget. Vælg en ledig stol.");
-            return;
-        }
-
         selectedGuest = null;
         var guest = Guests.Single(person => person.Id == request.GuestId);
-        if (result.ConflictingGuestIds.Length == 0 && !approved && guest.TableId is not null) return;
-
-        var reason = result.ConflictingGuestIds.Length == 0 ? "" : DescribeConflict(guest, result.ConflictingGuestIds, request.TableId);
         if (guest.TableId is not null)
         {
-            if (approved)
+            if (result!.CreatedTable)
             {
-                var action = result.CreatedTable ? "Det rektangulære bord med 6 pladser er oprettet." : reason;
-                notice = $"{action} {DescribePlacement(guest)}".Trim();
+                notice = $"Det rektangulære bord med 6 pladser er oprettet. {DescribePlacement(guest)}";
                 noticeError = false;
-            }
-            else
-            {
-                ShowPlacementMessage("Gæsten kan ikke sidde ved det valgte bord", $"{reason} {DescribePlacement(guest)}");
             }
             return;
         }
 
+        ShowGuestList();
+        var reason = approved ? "" : result!.ConflictingGuestIds.Length > 0
+            ? DescribeConflict(guest, result.ConflictingGuestIds, request.TableId)
+            : $"Stol {request.Seat} ved {TableName(request.TableId)} er optaget.";
+        var availability = result!.HasAvailableSeat
+            ? "Du kan selv vælge en ledig stol ved et bord uden konflikt."
+            : "Der er ingen ledig plads ved de eksisterende borde, hvor gæsten kan sidde.";
+        if (!result.HasAvailableSeat && !result.CanCreateTable) availability += " Der er allerede 20 borde i lokalet.";
+        ShowPlacementMessage("Gæsten kunne ikke placeres", $"{reason} {DescribePlacement(guest)} {availability}".Trim(),
+            result.CanCreateTable ? request : null);
+    }
+
+    private void ShowGuestList()
+    {
         showTables = false;
         query = "";
-        if (reason.Length == 0 && !approved) reason = $"Stolen ved {TableName(request.TableId)} er optaget.";
-        var explanation = $"{reason} Der er ingen ledig plads ved de eksisterende borde, hvor {GuestLabel(guest)} kan sidde. {DescribePlacement(guest)}".Trim();
-        if (!result.CanCreateTable) explanation += " Der er allerede 20 borde i lokalet.";
-        ShowPlacementMessage("Gæsten kunne ikke placeres", explanation, result.CanCreateTable ? request : null);
     }
 
     private void ShowPlacementMessage(string title, string description, PlacementRequest? request = null)

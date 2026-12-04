@@ -11,11 +11,31 @@
     <header class="topbar">
         <div class="brand">
             <span class="brand-icon"><Icon Name="heart" /></span>
-            <div><h1>Bryllupsbordplan</h1><p>Planlæg jeres store dag</p></div>
+            <h1>Bryllupsbordplan</h1>
         </div>
-        <div class="top-actions">
-            <span class="save-state" role="status"><span class="status-dot @(saveFailed ? "failed" : "")"></span>@SaveStatus</span>
-            <button type="button" class="button subtle reset" disabled="@(!ready || activePlan is null || busy || !CanReset)" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
+        <div class="top-actions" role="group" aria-label="Administrér bordplaner">
+            @if (activePlan is not null)
+            {
+                <select class="plan-select" aria-label="Bordplan" @bind:get="ActivePlanId" @bind:set="SwitchPlan" disabled="@(!ready || busy)">
+                    @foreach (var entry in planEntries)
+                    {
+                        <option value="@entry.Id">@entry.Name</option>
+                    }
+                </select>
+            }
+            <button type="button" class="button subtle" disabled="@(!ready || busy)" @onclick='() => OpenPlanDialog("new-plan")'><Icon Name="plus" /> Ny bordplan</button>
+            @if (activePlan is not null)
+            {
+                <details class="plan-actions">
+                    <summary class="button subtle">Handlinger</summary>
+                    <div class="plan-actions-list">
+                        <button type="button" class="button" disabled="@busy" @onclick='() => OpenPlanDialog("rename-plan")'><Icon Name="edit" /> Omdøb bordplan</button>
+                        <button type="button" class="button" disabled="@busy" @onclick='() => OpenPlanDialog("copy-plan")'><Icon Name="copy" /> Kopiér bordplan</button>
+                        <button type="button" class="button" disabled="@(busy || !CanReset)" @onclick="ConfirmReset"><Icon Name="rotate" /> Nulstil</button>
+                        <button type="button" class="button danger-text" disabled="@busy" @onclick='() => OpenPlanDialog("delete-plan")'><Icon Name="trash" /> Slet bordplan</button>
+                    </div>
+                </details>
+            }
         </div>
     </header>
 
@@ -24,27 +44,6 @@
         {
             <div class="banner" role="alert">Bordplanen kunne ikke indlæses. <button class="link-button" @onclick="Load">Prøv igen</button></div>
         }
-        <section class="plan-controls" aria-label="Administrér bordplaner">
-            @if (activePlan is not null)
-            {
-                <label>Bordplan
-                    <select @bind:get="ActivePlanId" @bind:set="SwitchPlan" disabled="@(!ready || busy)">
-                        @foreach (var entry in planEntries)
-                        {
-                            <option value="@entry.Id">@entry.Name</option>
-                        }
-                    </select>
-                </label>
-            }
-            <button type="button" class="button subtle" disabled="@(!ready || busy)" @onclick='() => OpenPlanDialog("new-plan")'><Icon Name="plus" /> Ny bordplan</button>
-            @if (activePlan is not null)
-            {
-                <button type="button" class="button subtle" disabled="@busy" @onclick='() => OpenPlanDialog("rename-plan")'><Icon Name="edit" /> Omdøb bordplan</button>
-                <button type="button" class="button subtle" disabled="@busy" @onclick='() => OpenPlanDialog("copy-plan")'><Icon Name="copy" /> Kopiér bordplan</button>
-                <button type="button" class="button subtle danger-text" disabled="@busy" @onclick='() => OpenPlanDialog("delete-plan")'><Icon Name="trash" /> Slet bordplan</button>
-            }
-        </section>
-
         @if (activePlan is null)
         {
             @if (loaded)
@@ -57,27 +56,6 @@
         }
         else
         {
-        <section class="summary" aria-label="Oversigt over bordplanen">
-            <div class="metric">
-                <span class="metric-icon purple"><Icon Name="people" /></span>
-                <div><div class="metric-label">Gæster i alt</div><strong>@Guests.Count</strong></div>
-            </div>
-            <div class="metric">
-                <span class="metric-icon green"><Icon Name="usercheck" /></span>
-                <div><div class="metric-label">Placerede gæster</div><strong>@Placed</strong></div>
-                <span class="metric-note">@Unplaced ikke placeret</span>
-            </div>
-            <div class="metric">
-                <span class="metric-icon peach"><Icon Name="table" /></span>
-                <div><div class="metric-label">Borde i lokalet</div><strong>@Tables.Count <small>/ 20</small></strong></div>
-            </div>
-            <div class="metric">
-                <span class="metric-icon yellow"><Icon Name="chair" /></span>
-                <div><div class="metric-label">Ledige siddepladser</div><strong>@(Capacity - Seats.Count) <small>/ @Capacity</small></strong></div>
-                <span class="metric-note">@Seats.Count optaget</span>
-            </div>
-        </section>
-
         <div class="workspace">
             <aside class="panel sidebar" aria-label="Gæste- og bordadministration">
                 <div class="tabs" aria-label="Administration">
@@ -88,8 +66,6 @@
                 {
                     <div class="sidebar-head">
                         <div class="section-title"><h2>Borde</h2></div>
-                        <p>Se ledige stole, eller vælg et bord for at redigere det.</p>
-                        <button class="button primary wide" disabled="@(!ready || busy || Tables.Count >= 20)" @onclick="NewTable"><Icon Name="plus" /> Tilføj bord</button>
                     </div>
                     <div class="rows table-rows">
                         @foreach (var table in Tables)
@@ -117,7 +93,6 @@
                 {
                     <div class="sidebar-head">
                         <div class="section-title"><h2>Gæsteliste</h2></div>
-                        <p>Træk en gæst til en stol eller en bartender til baren.</p>
                         <form class="guest-form" @onsubmit="AddGuest" @onsubmit:preventDefault>
                             <div class="add-guest">
                             <input aria-label="Gæstens navn" placeholder="Gæstens navn" @bind="guestName" @bind:event="oninput" disabled="@(!ready || busy)" />
@@ -219,13 +194,16 @@
 
             <section class="panel board" aria-labelledby="room-heading">
                 <div class="board-head">
-                    <div class="board-title"><span class="board-icon"><Icon Name="room" /></span><div><h2 id="room-heading">Bryllupslokalet</h2><p>Træk borde og gæster rundt for at indrette lokalet.</p></div></div>
+                    <div class="board-title">
+                        <h2 id="room-heading">Bryllupslokalet</h2>
+                        <span class="board-count">@Placed af @Guests.Count placeret · @(Capacity - Seats.Count) ledige stole</span>
+                    </div>
                     <button type="button" class="button primary" disabled="@(!ready || busy || Tables.Count >= 20)" @onclick="NewTable"><Icon Name="plus" /> Tilføj bord</button>
                 </div>
 
                 <div class="board-content">
                     <div class="board-tools">
-                        <div class="legend"><span><i class="free-chair"></i> Ledig stol</span><span><i class="taken-chair"></i> Optaget stol</span></div>
+                        <span class="save-state" role="status"><span class="status-dot @(saveFailed ? "failed" : "")"></span>@SaveStatus</span>
                         <div class="board-view-tools">
                         <button class="button subtle name-toggle" aria-pressed="@showGuestNames" @onclick="() => showGuestNames = !showGuestNames"><Icon Name="people" /> Gæstenavne</button>
                         <div class="zoom" aria-label="Zoom">
@@ -395,10 +373,7 @@
                                 }
                                 <button class="icon-button" title="Fravælg gæst" @onclick="() => selectedGuest = null"><Icon Name="close" /></button>
                             }
-                            else
-                            {
-                                <span>Træk langs en kant for at dreje. Træk en side ind eller ud for at ændre størrelsen.</span>
-                            }
+
                         </div>
                         <div class="plan-state @(IsComplete ? "complete" : "")"><span class="status-dot"></span>@PlanStatus</div>
                     </div>

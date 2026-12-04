@@ -139,6 +139,15 @@ export function connect(root, planner) {
     window.addEventListener('pointercancel', event => finish(event, true), options);
     root.addEventListener('lostpointercapture', event => finish(event, true), options);
     root.addEventListener('click', event => {
+        const planActions = root.querySelector('.plan-actions[open]');
+        if (planActions) {
+            if (event.target.closest('.plan-actions-list button')) {
+                planActions.open = false;
+                planActions.querySelector('summary').focus();
+            } else if (!planActions.contains(event.target)) {
+                planActions.open = false;
+            }
+        }
         const room = event.target.closest('[data-room][data-copy]');
         if (room && !suppressClick && !event.target.closest('[data-table]')) {
             const point = roomPoint(room, event);
