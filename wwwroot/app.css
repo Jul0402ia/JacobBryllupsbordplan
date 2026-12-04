@@ -456,3 +456,17 @@ a.button { text-decoration: none; }
 .conflict-choice:hover { background: var(--soft); }
 .conflict-choice input[type=checkbox] { width: auto; margin-top: 2px; flex-shrink: 0; }
 .conflict-choice span { overflow-wrap: anywhere; }
+
+.guest-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.guest-filters .button { min-height: 34px; padding-inline: 8px; }
+.guest-filters button[aria-pressed=true] { border-color: #9c7bc8; background: #ece1fa; color: var(--purple-dark); }
+.guest-filters span { font-size: 11px; }
+.unplaced-group { border: 1px solid #ded0ef; background: #f7f1fc; }
+.unplaced-group .group-label { color: #543774; font-size: 14px; }
+
+.placement-dialog { width: min(590px, calc(100vw - 30px)); margin: auto; }
+.placement-dialog .modal-panel { padding: clamp(18px, 5vw, 28px); }
+.placement-dialog .dialog-description { font-size: 15px; line-height: 1.55; }
+.placement-dialog .dialog-description + .dialog-description { margin-top: 10px; }
+.placement-dialog .modal-actions { flex-wrap: wrap; }
+.placement-dialog .modal-actions button { min-width: 62px; white-space: normal; }

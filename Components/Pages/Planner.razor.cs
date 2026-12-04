@@ -25,7 +25,7 @@ public partial class Planner
     private int? selectedGuest, activeTable, copyTable;
     private GuestGender newGender, editGender;
     private bool newBartender, editBartender;
-    private List<int> newConflicts = [], editConflicts = [];
+    private List<int> editConflicts = [];
 
     private IEnumerable<Guest> ConflictingGuests(int guestId) => plan.GuestConflicts
         .Where(conflict => conflict.FirstId == guestId || conflict.SecondId == guestId)
@@ -37,8 +37,9 @@ public partial class Planner
         .OrderBy(guest => guest.Name, StringComparer.Create(Danish, true))
         .Select(guest => (guest.Id, GuestLabel(guest)));
 
-    private List<string> newNeeds = [], editNeeds = [];
-    private string newNeedDraft = "", editNeedDraft = "";
+    private List<string> editNeeds = [];
+    private string editNeedDraft = "";
+    private bool unplacedOnly;
 
     private static string NeedsLabel(Guest guest) => string.Join(", ", guest.Needs);
     private IEnumerable<string> TableNeeds(int id) => Guests
@@ -103,12 +104,11 @@ public partial class Planner
             ClearTable();
             selectedGuest = null;
             zoom = 100;
-            query = guestName = newNeedDraft = "";
+            query = guestName = "";
+            unplacedOnly = false;
             guestError = null;
             newGender = GuestGender.Unspecified;
             newBartender = false;
-            newNeeds = [];
-            newConflicts = [];
             showTables = false;
         }
         activePlan = next;
@@ -229,7 +229,7 @@ public partial class Planner
         var filtered = Guests.Where(guest => Danish.CompareInfo.IndexOf(guest.Name, query.Trim(), CompareOptions.IgnoreCase) >= 0)
             .OrderBy(guest => guest.Name, StringComparer.Create(Danish, true)).ToList();
         yield return new("Ikke placeret", false, filtered.Where(guest => !guest.HasPlacement).ToList());
-        if (Guests.Any(guest => guest.HasPlacement))
+        if (!unplacedOnly && Guests.Any(guest => guest.HasPlacement))
             yield return new("Placeret", true, filtered.Where(guest => guest.HasPlacement).ToList());
     }
 
@@ -279,19 +279,11 @@ public partial class Planner
     private async Task AddGuest()
     {
         guestError = null;
-        if (!string.IsNullOrWhiteSpace(newNeedDraft))
-        {
-            guestError = "Klik på Tilføj behov for at gemme det indtastede behov.";
-            return;
-        }
-        if (await Commit(() => Store.SaveGuest(null, guestName, newGender, isBartender: newBartender, needs: newNeeds, conflicts: newConflicts), message => guestError = message))
+        if (await Commit(() => Store.SaveGuest(null, guestName, newGender, isBartender: newBartender), message => guestError = message))
         {
             guestName = "";
             newGender = GuestGender.Unspecified;
             newBartender = false;
-            newNeeds = [];
-            newConflicts = [];
-            newNeedDraft = "";
         }
     }
 
@@ -337,7 +329,7 @@ public partial class Planner
         editNeeds = [.. guest.Needs];
         editConflicts = ConflictingGuests(guest.Id).Select(other => other.Id).ToList();
         editNeedDraft = "";
-        Open(new("guest", "Rediger gæst", "Gem gæst", guest.Id));
+        Open(new("guest", $"Rediger {GuestLabel(guest)}", "Gem gæst", guest.Id));
     }
 
     private void ConfirmGuestDelete(Guest guest) => Open(new("delete-guest", $"Slet {guest.Name}?", "Slet gæst", guest.Id,
@@ -435,11 +427,9 @@ public partial class Planner
                 zoom = 100;
                 query = "";
                 guestName = "";
-                newNeeds = [];
-                newConflicts = [];
-                newNeedDraft = "";
                 guestError = null;
                 showTables = false;
+                unplacedOnly = false;
             }
         }
     }
@@ -512,11 +502,11 @@ public partial class Planner
 
     private async Task ClickSeat(int table, int seat, Guest? guest)
     {
-        if (copyTable is not null) return;
-        if (selectedGuest is int id && id != guest?.Id)
+        if (!ready || busy || copyTable is not null) return;
+        if (guest is not null)
+            EditGuest(guest);
+        else if (selectedGuest is int id)
             await PlaceGuest(id, table, seat);
-        else if (guest is not null)
-            SelectGuest(guest.Id);
     }
 
     private Task SeatKey(KeyboardEventArgs args, int table, int seat, Guest? guest)
@@ -586,7 +576,7 @@ public partial class Planner
         if (approved) dialog = null;
         selectedGuest = null;
         var guest = Guests.Single(person => person.Id == request.GuestId);
-        if (result!.ConflictingGuestIds.Length == 0 && !approved) return;
+        if (result!.ConflictingGuestIds.Length == 0 && !approved && guest.TableId is not null) return;
 
         var reason = result.ConflictingGuestIds.Length == 0 ? "" : DescribeConflict(guest, result.ConflictingGuestIds, request.TableId);
         if (guest.TableId is not null)
@@ -597,17 +587,13 @@ public partial class Planner
             return;
         }
 
-        var explanation = $"{reason} Der er ingen ledig plads ved de eksisterende borde, hvor {GuestLabel(guest)} kan sidde uden konflikt. {DescribePlacement(guest)}".Trim();
-        if (result.CanCreateTable && !approved)
-        {
-            Open(new("conflict-placement", "Opret et nyt bord?", "Opret bord og placér gæst",
-                Description: $"{explanation} Vil du oprette et rektangulært bord med 6 pladser og placere gæsten der?",
-                Placement: request));
-        }
-        else
-        {
-            ErrorNotice($"{explanation} Der er allerede 20 borde i lokalet.");
-        }
+        showTables = false;
+        query = "";
+        if (reason.Length == 0 && !approved) reason = $"Stolen ved {TableName(request.TableId)} er optaget.";
+        var explanation = $"{reason} Der er ingen ledig plads ved de eksisterende borde, hvor {GuestLabel(guest)} kan sidde. {DescribePlacement(guest)}".Trim();
+        if (!result.CanCreateTable) explanation += " Der er allerede 20 borde i lokalet.";
+        Open(new("conflict-placement", "Gæsten kunne ikke placeres", "Opret bord og placér gæst",
+            Description: explanation, Placement: result.CanCreateTable ? request : null));
     }
 
     private async Task ClickBar(int barId, Guest? guest)

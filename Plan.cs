@@ -539,8 +539,6 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             var conflictingIds = await ConflictingGuests(db, guestId).Select(other => other.Id).ToListAsync();
             var conflictingOccupants = occupants.Where(other => conflictingIds.Contains(other.Id)).ToList();
             conflicts = conflictingOccupants.Where(other => other.TableId == tableId).Select(other => other.Id).Order().ToArray();
-            if (!requestedSeatAvailable && conflicts.Length == 0 && !approveNewTable)
-                throw new PlanException("Stolen er optaget. Vælg en ledig stol.");
             if (conflicts.Length == 0 && requestedSeatAvailable)
             {
                 SetSeat(guest, tableId, seat);
@@ -556,6 +554,8 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
                 .FirstOrDefault();
             if (alternative.TableId != 0)
             {
+                if (conflicts.Length == 0 && !approveNewTable)
+                    throw new PlanException("Stolen er optaget. Vælg en ledig stol.");
                 SetSeat(guest, alternative.TableId, alternative.Seat);
                 return;
             }

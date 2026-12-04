@@ -151,6 +151,20 @@ export function connect(root, planner) {
             suppressClick = false;
         }
     }, { ...options, capture: true });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Delete' || event.defaultPrevented || event.repeat || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || drag ||
+            root.querySelector('dialog[open]')) return;
+        const target = event.target;
+        if (target instanceof Element &&
+            (target.closest('input, textarea, select') || target.isContentEditable)) return;
+
+        const deleteButton = root.querySelector('[data-delete-selected-table]:enabled');
+        if (deleteButton) {
+            event.preventDefault();
+            deleteButton.click();
+        }
+    }, options);
     root.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
             const copying = root.querySelector('[data-room][data-copy]');
