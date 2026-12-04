@@ -39,7 +39,8 @@ public partial class Planner
 
     private List<string> editNeeds = [];
     private string editNeedDraft = "";
-    private bool unplacedOnly, editGuestUnseated;
+    private GuestFilter guestFilter;
+    private bool editGuestUnseated;
 
     private static string NeedsLabel(Guest guest) => string.Join(", ", guest.Needs);
     private IEnumerable<string> TableNeeds(int id) => Guests
@@ -105,7 +106,7 @@ public partial class Planner
             selectedGuest = null;
             zoom = 100;
             query = guestName = "";
-            unplacedOnly = false;
+            guestFilter = GuestFilter.All;
             guestError = null;
             newGender = GuestGender.Unspecified;
             newBartender = false;
@@ -228,8 +229,9 @@ public partial class Planner
     {
         var filtered = Guests.Where(guest => Danish.CompareInfo.IndexOf(guest.Name, query.Trim(), CompareOptions.IgnoreCase) >= 0)
             .OrderBy(guest => guest.Name, StringComparer.Create(Danish, true)).ToList();
-        yield return new("Ikke placeret", false, filtered.Where(guest => !guest.HasPlacement).ToList());
-        if (!unplacedOnly && Guests.Any(guest => guest.HasPlacement))
+        if (guestFilter != GuestFilter.Placed)
+            yield return new("Ikke placeret", false, filtered.Where(guest => !guest.HasPlacement).ToList());
+        if (guestFilter == GuestFilter.Placed || (guestFilter == GuestFilter.All && Placed > 0))
             yield return new("Placeret", true, filtered.Where(guest => guest.HasPlacement).ToList());
     }
 
@@ -430,7 +432,7 @@ public partial class Planner
                 guestName = "";
                 guestError = null;
                 showTables = false;
-                unplacedOnly = false;
+                guestFilter = GuestFilter.All;
             }
         }
     }
@@ -532,7 +534,9 @@ public partial class Planner
     private string DescribePlacement(Guest guest)
         => guest.TableId is int tableId
             ? $"{GuestLabel(guest)} sidder ved {TableName(tableId)}, stol {guest.Seat}."
-            : $"{GuestLabel(guest)} står under Ikke placeret.";
+            : guest.BarId is int barId
+                ? $"{GuestLabel(guest)} beholder sin bartenderplads ved {TableName(barId)}."
+                : $"{GuestLabel(guest)} står under Ikke placeret.";
 
     private async Task SwapGuests()
     {
@@ -552,10 +556,9 @@ public partial class Planner
             reasons.Add(DescribeConflict(second, result.SecondConflicts, firstTable));
         if (reasons.Count == 0) return;
 
-        ShowGuestList();
         reasons.Add(DescribePlacement(first));
         reasons.Add(DescribePlacement(second));
-        ShowPlacementMessage("Byttet kunne ikke gennemføres som valgt", string.Join(" ", reasons));
+        ShowPlacementMessage("Gæsterne beholder deres pladser", string.Join(" ", reasons));
     }
 
     private Task PlaceGuest(int guestId, int? tableId, int? seat) =>
@@ -577,9 +580,14 @@ public partial class Planner
         if (approved) dialog = null;
         selectedGuest = null;
         var guest = Guests.Single(person => person.Id == request.GuestId);
-        if (guest.TableId is not null)
+        if (guest.HasPlacement)
         {
-            if (result!.CreatedTable)
+            if (result!.ConflictingGuestIds.Length > 0 && !approved)
+            {
+                ShowPlacementMessage("Gæsten beholder sin plads",
+                    $"{DescribeConflict(guest, result.ConflictingGuestIds, request.TableId)} {DescribePlacement(guest)}");
+            }
+            else if (result.CreatedTable)
             {
                 notice = $"Det rektangulære bord med 6 pladser er oprettet. {DescribePlacement(guest)}";
                 noticeError = false;
@@ -603,6 +611,7 @@ public partial class Planner
     {
         showTables = false;
         query = "";
+        if (guestFilter == GuestFilter.Placed) guestFilter = GuestFilter.Unplaced;
     }
 
     private void ShowPlacementMessage(string title, string description, PlacementRequest? request = null)
@@ -631,14 +640,15 @@ public partial class Planner
         dialogError = null;
         if (!await Commit(() => Store.Unseat(guestId), message => dialogError = message)) return;
         selectedGuest = null;
-        showTables = false;
-        query = "";
+        ShowGuestList();
         editGuestUnseated = true;
     }
 
     private async Task Unseat(int guestId)
     {
-        if (await Commit(() => Store.Unseat(guestId), ErrorNotice)) selectedGuest = null;
+        if (!await Commit(() => Store.Unseat(guestId), ErrorNotice)) return;
+        selectedGuest = null;
+        ShowGuestList();
     }
 
     [JSInvokable]
@@ -667,6 +677,8 @@ public partial class Planner
         }
         StateHasChanged();
     });
+
+    private enum GuestFilter { All, Placed, Unplaced }
 
     private sealed record GuestGroup(string Label, bool Placed, List<Guest> Guests);
     private sealed record PlacementRequest(int GuestId, int TableId, int Seat);

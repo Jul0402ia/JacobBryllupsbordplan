@@ -120,8 +120,9 @@
                             }
                         </div>
                         <div class="guest-filters" role="group" aria-label="Vis gæster">
-                            <button type="button" class="button subtle" aria-pressed="@(!unplacedOnly)" @onclick="() => unplacedOnly = false">Alle <span>@Guests.Count</span></button>
-                            <button type="button" class="button subtle" aria-pressed="@unplacedOnly" @onclick="() => unplacedOnly = true">Ikke placeret <span>@Unplaced</span></button>
+                            <button type="button" class="button subtle" aria-pressed="@(guestFilter == GuestFilter.All)" @onclick="() => guestFilter = GuestFilter.All">Alle <span>@Guests.Count</span></button>
+                            <button type="button" class="button subtle" aria-pressed="@(guestFilter == GuestFilter.Unplaced)" @onclick="() => guestFilter = GuestFilter.Unplaced">Ikke placeret <span>@Unplaced</span></button>
+                            <button type="button" class="button subtle" aria-pressed="@(guestFilter == GuestFilter.Placed)" @onclick="() => guestFilter = GuestFilter.Placed">Placeret <span>@Placed</span></button>
                         </div>
                     </div>
                     <div class="rows guest-rows">
@@ -167,10 +168,14 @@
                                         <button class="icon-button row-action danger-hover" title="@($"Slet {GuestLabel(guest)}")" disabled="@busy" @onclick="() => ConfirmGuestDelete(guest)"><Icon Name="trash" /></button>
                                     </div>
                                 }
-                                @if (!section.Placed && section.Guests.Count == 0)
+                                @if (section.Guests.Count == 0)
                                 {
                                     <div class="small-empty">
-                                        @if (Guests.Count == 0)
+                                        @if (section.Placed)
+                                        {
+                                            <small>@(query.Length > 0 ? "Ingen placerede gæster matcher søgningen." : "Ingen placerede gæster endnu.")</small>
+                                        }
+                                        else if (Guests.Count == 0)
                                         {
                                             <span class="empty-icon"><Icon Name="people" /></span>
                                             <strong>Ingen gæster endnu</strong>
@@ -192,12 +197,28 @@
                 }
             </aside>
 
+            <div class="board-column">
+                <section class="board-stats" aria-label="Oversigt over bordplanen">
+                    <div class="stat-card">
+                        <span class="stat-icon"><Icon Name="people" /></span>
+                        <div><div class="stat-label">Gæster i alt</div><strong>@Guests.Count</strong></div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-icon"><Icon Name="usercheck" /></span>
+                        <div><div class="stat-label">Placerede gæster</div><strong>@Placed</strong><small>@Unplaced ikke placeret</small></div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-icon"><Icon Name="table" /></span>
+                        <div><div class="stat-label">Borde i lokalet</div><strong>@Tables.Count <small>/ 20</small></strong></div>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-icon"><Icon Name="chair" /></span>
+                        <div><div class="stat-label">Ledige siddepladser</div><strong>@(Capacity - Seats.Count) <small>/ @Capacity</small></strong><small>@Seats.Count optaget</small></div>
+                    </div>
+                </section>
             <section class="panel board" aria-labelledby="room-heading">
                 <div class="board-head">
-                    <div class="board-title">
-                        <h2 id="room-heading">Bryllupslokalet</h2>
-                        <span class="board-count">@Placed af @Guests.Count placeret · @(Capacity - Seats.Count) ledige stole</span>
-                    </div>
+                    <h2 id="room-heading">Bryllupslokalet</h2>
                     <button type="button" class="button primary" disabled="@(!ready || busy || Tables.Count >= 20)" @onclick="NewTable"><Icon Name="plus" /> Tilføj bord</button>
                 </div>
 
@@ -379,6 +400,7 @@
                     </div>
                 </div>
             </section>
+            </div>
         </div>
         }
     </main>
