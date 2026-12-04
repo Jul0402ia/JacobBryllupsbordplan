@@ -152,7 +152,7 @@ export function connect(root, planner) {
         }
     }, { ...options, capture: true });
     document.addEventListener('keydown', event => {
-        if (event.key !== 'Delete' || event.defaultPrevented || event.repeat || event.isComposing ||
+        if (event.key !== 'Backspace' || event.defaultPrevented || event.repeat || event.isComposing ||
             event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || drag ||
             root.querySelector('dialog[open]')) return;
         const target = event.target;
@@ -195,7 +195,7 @@ export function connect(root, planner) {
         sync() {
             const dialog = root.querySelector('[data-dialog]');
             if (dialog && !dialog.open) {
-                dialogTrigger = document.activeElement;
+                dialogTrigger ??= document.activeElement;
                 dialog.addEventListener('cancel', event => event.preventDefault(), options);
                 dialog.showModal();
             } else if (!dialog && dialogTrigger) {

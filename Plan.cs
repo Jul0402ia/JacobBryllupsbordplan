@@ -106,7 +106,7 @@ public sealed class PlanDb(DbContextOptions<PlanDb> options) : DbContext(options
 
 public sealed record SeatingPlan(List<WeddingTable> Tables, List<Guest> Guests, DanceFloor DanceFloor, List<SpecialNeed> SpecialNeeds, List<GuestConflict> GuestConflicts);
 
-public sealed record PlacementResult(SeatingPlan Plan, int[] ConflictingGuestIds, bool CreatedTable, bool CanCreateTable);
+public sealed record PlacementResult(SeatingPlan Plan, int[] ConflictingGuestIds, bool CreatedTable, bool CanCreateTable, bool RejectedOccupiedSeat);
 
 public sealed record SwapResult(SeatingPlan Plan, int[] FirstConflicts, int[] SecondConflicts);
 
@@ -524,6 +524,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
         int[] conflicts = [];
         var createdTable = false;
         var canCreateTable = false;
+        var rejectedOccupiedSeat = false;
         var updated = await Change(async db =>
         {
             var guest = await FindGuest(db, guestId);
@@ -555,7 +556,10 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
             if (alternative.TableId != 0)
             {
                 if (conflicts.Length == 0 && !approveNewTable)
-                    throw new PlanException("Stolen er optaget. Vælg en ledig stol.");
+                {
+                    rejectedOccupiedSeat = true;
+                    return;
+                }
                 SetSeat(guest, alternative.TableId, alternative.Seat);
                 return;
             }
@@ -573,7 +577,7 @@ public sealed class PlanStore(IDbContextFactory<PlanDb> factory)
 
             SetSeat(guest, null, null);
         });
-        return new PlacementResult(updated, conflicts, createdTable, canCreateTable);
+        return new PlacementResult(updated, conflicts, createdTable, canCreateTable, rejectedOccupiedSeat);
     }
 
     public Task<SeatingPlan> PlaceBartender(int guestId, int barId) => Change(async db =>
